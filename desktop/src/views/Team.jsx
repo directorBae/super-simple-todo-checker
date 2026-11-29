@@ -5,7 +5,7 @@ import { incomingDive } from '../../../shared/work-alerts.mjs';
 import { ring } from '../work/ring.js';
 import { missedDives } from '../../../shared/work-alerts.mjs';
 import { recordingSupported } from '../work/recorder.js';
-import { todosOn, addDay } from '../../../shared/multi-day.js';
+import { boardDays, daysBetween } from '../../../shared/multi-day.js';
 import { PetSprite, DEFAULT_PET } from '../focus/Pet.jsx';
 import { storeLabel, STORE_OPTIONS } from '../../../shared/memo-store.mjs';
 
@@ -98,7 +98,7 @@ function WindowPet({ pet }) {
   </div>;
 }
 function MemberWindow({ team, member, onClose }) {
-  const w = useWork(), [board, setBoard] = useState(null), [error, setError] = useState('');
+  const w = useWork(), [board, setBoard] = useState(null), [error, setError] = useState(''), [pastOpen, setPastOpen] = useState(true);
   const phone = typeof matchMedia === 'function' && matchMedia('(max-width: 700px)').matches;
   useEffect(() => {
     let alive = true;
@@ -108,8 +108,25 @@ function MemberWindow({ team, member, onClose }) {
     window.addEventListener('keydown', key);
     return () => { alive = false; clearInterval(t); window.removeEventListener('keydown', key); };
   }, [member.id]);
-  const days = board ? Array.from({ length: WIN_DAYS }, (_, i) => addDay(board.today, i)) : [];
+  // The days before today that had to-dos come first (the server sends a week back), under a 지난 할 일 line that folds.
+  const { past, ahead } = board ? boardDays(board, WIN_DAYS) : { past: [], ahead: [] }, pastCount = past.reduce((n, x) => n + x.list.length, 0);
   const teamOf = (t) => board.teams.find((x) => x.id === t.teamId) || null;
+  const dayView = ({ day, list }) => {
+    const [, m, d] = day.split('-').map(Number), dow = new Date(day + 'T12:00:00').getDay();
+    const groups = [null, ...board.teams].map((tm) => ({ tm, items: list.filter((t) => (teamOf(t)?.id || null) === (tm?.id || null)) })).filter((g) => g.items.length);
+    return <section key={day} className={'member-day' + (day === board.today ? ' today' : day < board.today ? ' past' : '')}>
+      <h4>{m}월 {d}일 <span className={dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}>{DOW_SHORT[dow]}</span>{day === board.today && <em>오늘</em>}</h4>
+      {!list.length && <p className="desc">할 일이 없어요</p>}
+      {groups.map((g) => <div key={g.tm?.id || 'none'} className="member-group">
+        {g.tm && <div className="member-team"><i style={{ background: g.tm.color }} />{g.tm.name}</div>}
+        {g.items.map((t) => <div key={t.id + day} className={'member-todo' + (t.status === 'done' ? ' done' : '')}>
+          <span className="member-check" aria-label={t.status === 'done' ? '완료' : '할 일'}>{t.status === 'done' ? '✓' : ''}</span>
+          <span className="member-title">{t.title}{t.span && <small> ({t.span.n}일차)</small>}</span>
+          {(t.startTime || t.span?.allDay) && <time>{t.span?.allDay ? '종일' : t.startTime}{t.endTime ? '~' + t.endTime : ''}</time>}
+        </div>)}
+      </div>)}
+    </section>;
+  };
   return createPortal(<div className="popup-overlay member-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <section className="member-window" role="dialog" aria-modal="true" aria-label={member.name + '의 할 일'}>
       <header className="member-window-bar">
@@ -120,24 +137,13 @@ function MemberWindow({ team, member, onClose }) {
         <button className="icon-btn" aria-label="닫기" onClick={onClose}>✕</button>
       </header>
       <div className="member-window-body">
-        {!board ? <p className="desc">{error || '불러오는 중…'}</p> : days.map((day) => {
-          const list = todosOn(board.todos, day).sort((a, b) => (a.startTime || '99').localeCompare(b.startTime || '99') || (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-          if (!list.length && day !== board.today) return null;
-          const [, m, d] = day.split('-').map(Number), dow = new Date(day + 'T12:00:00').getDay();
-          const groups = [null, ...board.teams].map((tm) => ({ tm, items: list.filter((t) => (teamOf(t)?.id || null) === (tm?.id || null)) })).filter((g) => g.items.length);
-          return <section key={day} className={'member-day' + (day === board.today ? ' today' : '')}>
-            <h4>{m}월 {d}일 <span className={dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}>{DOW_SHORT[dow]}</span>{day === board.today && <em>오늘</em>}</h4>
-            {!list.length && <p className="desc">할 일이 없어요</p>}
-            {groups.map((g) => <div key={g.tm?.id || 'none'} className="member-group">
-              {g.tm && <div className="member-team"><i style={{ background: g.tm.color }} />{g.tm.name}</div>}
-              {g.items.map((t) => <div key={t.id + day} className={'member-todo' + (t.status === 'done' ? ' done' : '')}>
-                <span className="member-check" aria-label={t.status === 'done' ? '완료' : '할 일'}>{t.status === 'done' ? '✓' : ''}</span>
-                <span className="member-title">{t.title}{t.span && <small> ({t.span.n}일차)</small>}</span>
-                {(t.startTime || t.span?.allDay) && <time>{t.span?.allDay ? '종일' : t.startTime}{t.endTime ? '~' + t.endTime : ''}</time>}
-              </div>)}
-            </div>)}
-          </section>;
-        })}
+        {!board ? <p className="desc">{error || '불러오는 중…'}</p> : <>
+          {past.length > 0 && <button type="button" className={'member-past-toggle' + (pastOpen ? ' open' : '')} aria-expanded={pastOpen} onClick={() => setPastOpen((v) => !v)}>
+            지난 할 일 <small>{pastCount}개 · 지난 {daysBetween(board.from, board.today)}일</small><span aria-hidden="true">{pastOpen ? '접기 ▴' : '펼치기 ▾'}</span>
+          </button>}
+          {pastOpen && past.map(dayView)}
+          {ahead.map(dayView)}
+        </>}
       </div>
       {board && !phone && <WindowPet pet={board.pet} />}
     </section>

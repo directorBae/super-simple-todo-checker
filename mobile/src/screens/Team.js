@@ -10,7 +10,7 @@ import { notificationPermission, pushState, startPush, permissionNote, quietly }
 import { available as voipAvailable, callState } from '../voip.js';
 import { Linking, AppState } from 'react-native';
 import { tools } from '../store.js';
-import { todosOn, addDay } from '../../../shared/multi-day.js';
+import { boardDays, daysBetween } from '../../../shared/multi-day.js';
 import { storeLabel, STORE_OPTIONS } from '../../../shared/memo-store.mjs';
 
 /*
@@ -85,38 +85,47 @@ function Invites() {
   </View>)}<ErrorText>{error}</ErrorText></Card>;
 }
 
-// A teammate's to-dos (read only), two weeks ahead, grouped by their 체커 teams. Their private (👁) ones never come.
+// A teammate's to-dos (read only), the past week's (folding) and two weeks ahead, grouped by their 체커 teams. Their private (👁) ones never come.
 // Same as the member window on PC and web (desktop/src/views/Team.jsx), without the pet.
 const WIN_DAYS = 14, DOW_SHORT = ['일', '월', '화', '수', '목', '금', '토'];
 function MemberSheet({ team, member, onClose }) {
-  const w = useWork(), d = useDesign(), [board, setBoard] = useState(null), [error, setError] = useState('');
+  const w = useWork(), d = useDesign(), [board, setBoard] = useState(null), [error, setError] = useState(''), [pastOpen, setPastOpen] = useState(true);
   useEffect(() => {
     let alive = true;
     const load = () => w.memberBoard(team.id, member.id).then((b) => alive && (setBoard(b), setError('')), (e) => alive && setError(e.message || '불러오지 못했어요.'));
     load(); const t = setInterval(load, 15000);
     return () => { alive = false; clearInterval(t); };
   }, [member.id]);
-  const days = board ? Array.from({ length: WIN_DAYS }, (_, i) => addDay(board.today, i)) : [];
+  // The days before today that had to-dos come first (the server sends a week back), under a 지난 할 일 line that folds.
+  const { past, ahead } = board ? boardDays(board, WIN_DAYS) : { past: [], ahead: [] }, pastCount = past.reduce((n, x) => n + x.list.length, 0);
+  const dayView = ({ day, list }) => {
+    const [, m, dd] = day.split('-').map(Number), dow = new Date(day + 'T12:00:00').getDay();
+    const groups = [null, ...board.teams].map((tm) => ({ tm, items: list.filter((t) => (board.teams.some((x) => x.id === t.teamId) ? t.teamId : null) === (tm?.id || null)) })).filter((g) => g.items.length);
+    return <View key={day} style={{ gap: 4, opacity: day < board.today ? 0.78 : 1 }}>
+      <Text style={{ color: d.text, fontWeight: '700', fontSize: 14 }}>{m}월 {dd}일 <Text style={{ color: dow === 0 ? '#e11d48' : dow === 6 ? '#4f6ef7' : d.muted }}>{DOW_SHORT[dow]}</Text>{day === board.today ? <Text style={{ color: d.accent }}>  오늘</Text> : null}</Text>
+      {!list.length && <Text style={{ color: d.muted, fontSize: 13 }}>할 일이 없어요</Text>}
+      {groups.map((g) => <View key={g.tm?.id || 'none'} style={{ gap: 2 }}>
+        {g.tm && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: g.tm.color }} /><Text style={{ color: d.muted, fontSize: 12, fontWeight: '700' }}>{g.tm.name}</Text></View>}
+        {g.items.map((t) => { const done = t.status === 'done'; return <View key={t.id + day} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
+          <View accessibilityLabel={done ? '완료' : '할 일'} style={{ width: 16, height: 16, borderRadius: 5, borderWidth: 1.5, borderColor: done ? d.accent : d.muted, backgroundColor: done ? d.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{done ? <Text style={{ color: '#fff', fontSize: 10 }}>✓</Text> : null}</View>
+          <Text style={{ flex: 1, color: done ? d.muted : d.text, fontSize: 14, textDecorationLine: done ? 'line-through' : 'none' }}>{t.title}{t.span ? <Text style={{ color: d.muted, fontSize: 12 }}> ({t.span.n}일차)</Text> : null}</Text>
+          {(t.startTime || t.span?.allDay) ? <Text style={{ color: d.muted, fontSize: 12, fontVariant: ['tabular-nums'] }}>{t.span?.allDay ? '종일' : t.startTime}{t.endTime ? '~' + t.endTime : ''}</Text> : null}
+        </View>; })}
+      </View>)}
+    </View>;
+  };
   return <Sheet title={member.name + '의 할 일'} onClose={onClose}>
     {board && <Text style={{ color: d.muted, fontSize: 12, marginTop: -8 }}>{member.online ? '온라인' : '오프라인'}{board.hidden ? ` · 숨긴 할 일 ${board.hidden}개` : ''}</Text>}
-    {!board ? <Text style={{ color: d.muted }}>{error || '불러오는 중…'}</Text> : days.map((day) => {
-      const list = todosOn(board.todos, day).sort((a, b) => (a.startTime || '99').localeCompare(b.startTime || '99') || (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-      if (!list.length && day !== board.today) return null;
-      const [, m, dd] = day.split('-').map(Number), dow = new Date(day + 'T12:00:00').getDay();
-      const groups = [null, ...board.teams].map((tm) => ({ tm, items: list.filter((t) => (board.teams.some((x) => x.id === t.teamId) ? t.teamId : null) === (tm?.id || null)) })).filter((g) => g.items.length);
-      return <View key={day} style={{ gap: 4 }}>
-        <Text style={{ color: d.text, fontWeight: '700', fontSize: 14 }}>{m}월 {dd}일 <Text style={{ color: dow === 0 ? '#e11d48' : dow === 6 ? '#4f6ef7' : d.muted }}>{DOW_SHORT[dow]}</Text>{day === board.today ? <Text style={{ color: d.accent }}>  오늘</Text> : null}</Text>
-        {!list.length && <Text style={{ color: d.muted, fontSize: 13 }}>할 일이 없어요</Text>}
-        {groups.map((g) => <View key={g.tm?.id || 'none'} style={{ gap: 2 }}>
-          {g.tm && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: g.tm.color }} /><Text style={{ color: d.muted, fontSize: 12, fontWeight: '700' }}>{g.tm.name}</Text></View>}
-          {g.items.map((t) => { const done = t.status === 'done'; return <View key={t.id + day} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
-            <View accessibilityLabel={done ? '완료' : '할 일'} style={{ width: 16, height: 16, borderRadius: 5, borderWidth: 1.5, borderColor: done ? d.accent : d.muted, backgroundColor: done ? d.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{done ? <Text style={{ color: '#fff', fontSize: 10 }}>✓</Text> : null}</View>
-            <Text style={{ flex: 1, color: done ? d.muted : d.text, fontSize: 14, textDecorationLine: done ? 'line-through' : 'none' }}>{t.title}{t.span ? <Text style={{ color: d.muted, fontSize: 12 }}> ({t.span.n}일차)</Text> : null}</Text>
-            {(t.startTime || t.span?.allDay) ? <Text style={{ color: d.muted, fontSize: 12, fontVariant: ['tabular-nums'] }}>{t.span?.allDay ? '종일' : t.startTime}{t.endTime ? '~' + t.endTime : ''}</Text> : null}
-          </View>; })}
-        </View>)}
-      </View>;
-    })}
+    {!board ? <Text style={{ color: d.muted }}>{error || '불러오는 중…'}</Text> : <>
+      {past.length > 0 && <Pressable accessibilityRole="button" accessibilityState={{ expanded: pastOpen }} onPress={() => setPastOpen((v) => !v)} style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: d.edge, backgroundColor: '#ffffff40' }}>
+        <Text style={{ color: d.text, fontWeight: '700', fontSize: 14 }}>지난 할 일</Text>
+        <Text style={{ color: d.muted, fontSize: 12 }}>{pastCount}개 · 지난 {daysBetween(board.from, board.today)}일</Text>
+        <View style={{ flex: 1 }} /><Text style={{ color: d.muted, fontSize: 12 }}>{pastOpen ? '접기 ▴' : '펼치기 ▾'}</Text>
+      </Pressable>}
+      {pastOpen && past.map(dayView)}
+      {pastOpen && past.length > 0 && <View style={{ height: 1, backgroundColor: d.edge, marginVertical: 2 }} />}
+      {ahead.map(dayView)}
+    </>}
   </Sheet>;
 }
 

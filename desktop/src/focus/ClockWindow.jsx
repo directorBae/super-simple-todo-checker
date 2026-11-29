@@ -4,7 +4,7 @@ import { clockTimeAt, compactTitle, TODO_DRAG_TYPE } from '../focus-utils.mjs';
 import { LENS, arcPath, at, inWindow, lensAngle, lensPath, timeAngle } from './clock-lens.js';
 import { todosOn, spanPatch, addDay } from '../../../shared/multi-day.js';
 import { toRange, fromRange, dayOf } from '../../../shared/schedule-span.js';
-import { slice, onHalf, arcD, pointAt, angleAt, gripStart, gripMove, gripAt, movedTo, placeOf, lensItems, DAY_MIN } from '../../../shared/clock-span.js';
+import { slice, onHalf, arcD, pointAt, angleAt, gripStart, gripMove, gripAt, movedTo, placeOf, lensItems, sproutStart, HOLD_MS, HOLD_PX, gripInfo, DAY_MIN } from '../../../shared/clock-span.js';
 
 const pad = n => String(n).padStart(2, '0');
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
@@ -105,6 +105,8 @@ export default function ClockWindow({ db, embedded = false, onClose, selectedTod
   // thing, length kept): { id, todo, mode, noEnd, baseDay, ref, cx, cy, st, place, flash }. While it runs the clock
   // shows the day the gripped point has reached (into the next days, or back).
   const [stretch, setStretch] = useState(null);
+  // A start-only to-do's dot held still for HOLD_MS sprouts an end (see `grab`).
+  const hold = useRef(null);
   const shownDay = stretch ? addDay(stretch.baseDay, stretch.place.days) : day;
   // The hands (and "지금") only on today's dial of the half we are in.
   const nowHere = shownDay === todayStr();
@@ -169,13 +171,25 @@ export default function ClockWindow({ db, embedded = false, onClose, selectedTod
     const anchor = mode === 'move' && todo.endTime ? Math.min(range.end, Math.max(range.start, toRange({ date: day }, day).start + Math.round(angle * 2 + half * 720) * 60_000)) : null;
     setLens(null);
     const st = gripStart(range, angle, mode, anchor);
-    setStretch({ id: todo.id, todo, mode, noEnd: !todo.endTime, baseDay: day, ref: half, cx, cy, st, place: placeOf(gripAt(st), day), flash: null });
+    setStretch({ id: todo.id, todo, mode, noEnd: !todo.endTime, baseDay: day, ref: half, cx, cy, st, place: placeOf(gripAt(st), day), flash: null, x0: e.clientX, y0: e.clientY, moved: false });
+    // A dot (a start only) held still: it turns into a short bar with two dots, and the pointer from there pulls its
+    // END round the dial — the start stays where it was. Moving before then just moves the dot, as before.
+    clearTimeout(hold.current);
+    if (mode === 'move' && !todo.endTime && todo.startTime) hold.current = setTimeout(() => setStretch(s => {
+      if (!s || s.id !== todo.id || s.moved) return s;
+      const sp = sproutStart(range.start, s.st.last);
+      return { ...s, mode: 'end', noEnd: false, sprouted: true, st: sp, place: placeOf(gripAt(sp), s.baseDay) };
+    }), HOLD_MS);
   };
   useEffect(() => {
     if (!stretch) return undefined;
     const move = e => setStretch(s => {
       if (!s) return s;
       let { ref, cx, cy, st } = s;
+      // Still waiting to see if a dot is being held: a small wobble neither moves it nor cancels the hold.
+      const moved = s.moved || Math.hypot(e.clientX - s.x0, e.clientY - s.y0) > HOLD_PX;
+      if (!moved) return s;
+      if (!s.moved) clearTimeout(hold.current);
       const over = dialAt(e.clientX, e.clientY);
       if (over && over.half !== ref) {
         const r = dials.current[over.half].getBoundingClientRect();
@@ -186,18 +200,19 @@ export default function ClockWindow({ db, embedded = false, onClose, selectedTod
       const place = placeOf(gripAt(st), s.baseDay);
       // The highlight shows on the dial being turned.
       const flash = place.days !== s.place.days ? { kind: 'day', at: Date.now(), days: place.days, on: ref, back: place.days < s.place.days } : place.half !== s.place.half ? { kind: 'half', half: place.half, at: Date.now(), on: ref } : s.flash;
-      return { ...s, ref, cx, cy, st, place, flash };
+      return { ...s, ref, cx, cy, st, place, flash, moved: true };
     });
     const up = () => setStretch(s => {
+      clearTimeout(hold.current);
       if (s) {
         const f = gripFields(s);
         window.api.updateTodo(s.id, spanPatch(s.todo, f));
-        setNotice(`${compactTitle(s.todo.title, 18)} · ${s.mode === 'end' ? `${f.endDate ? dateLabel(f.endDate) + ' ' : ''}${f.endTime}까지` : s.mode === 'start' ? `${f.startTime}부터` : `${dateLabel(f.date)} ${f.startTime}${f.endTime ? '–' + f.endTime : ''}`}`);
+        setNotice(`${compactTitle(s.todo.title, 18)} · ${s.sprouted ? `${f.startTime}–${f.endTime}` : s.mode === 'end' ? `${f.endDate ? dateLabel(f.endDate) + ' ' : ''}${f.endTime}까지` : s.mode === 'start' ? `${f.startTime}부터` : `${dateLabel(f.date)} ${f.startTime}${f.endTime ? '–' + f.endTime : ''}`}`);
       }
       return null;
     });
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
-    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+    return () => { clearTimeout(hold.current); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
   }, [!!stretch]);
   const flashing = stretch?.flash && Date.now() - stretch.flash.at < 1200 ? stretch.flash : null;
 
@@ -277,10 +292,10 @@ export default function ClockWindow({ db, embedded = false, onClose, selectedTod
               const sl = sliceOf(t), piece = sl && onHalf(sl, half); if (!piece) return null;
               const team = db.teams.find(x => x.id === t.teamId), color = team?.color || 'var(--accent)', r = 91 - i % 3 * 8, faded = t.status === 'done' ? .32 : 1, timed = !!(t.startTime || t.endTime) && !t.span?.allDay;
               const label = <title>{t.startTime || '종일'}{t.endTime ? '–' + t.endTime : ''} {compactTitle(t.title)}{t.span ? ` (${t.span.n}일차)` : ''}{timed ? ' · 잡고 돌리면 옮겨져요' : ''}</title>;
-              if (piece.b == null) { const [x, y] = pointAt(140, 140, r, piece.a); return <circle key={t.id} className="torus-dot" cx={x} cy={y} r={stretch?.id === t.id ? 6 : 4} style={{ fill: color }} opacity={faded} onPointerDown={grab(t, half, 'move')}>{label}</circle>; }
+              if (piece.b == null) { const [x, y] = pointAt(140, 140, r, piece.a), held = stretch?.id === t.id && !stretch.moved; return <circle key={t.id} className={'torus-dot' + (held ? ' holding' : '')} cx={x} cy={y} r={stretch?.id === t.id ? 6 : 4} style={{ fill: color, '--arc': color }} opacity={faded} onPointerDown={grab(t, half, 'move')} onContextMenu={e => e.preventDefault()}><title>{t.startTime} {compactTitle(t.title)} · 잡고 돌리면 옮겨져요 · 꾹 누르면 끝 시간을 정해요</title></circle>; }
               const isEnd = sl.e != null && (!t.span || t.span.last) && sl.e > half * 720 && sl.e <= (half + 1) * 720, [kx, ky] = pointAt(140, 140, r, piece.b), startsHere = sl.s >= half * 720 && sl.s < (half + 1) * 720;
               const active = stretch?.id === t.id, [sx, sy] = pointAt(140, 140, r, piece.a), startGrip = startsHere && timed && (!t.span || t.span.n === 1);
-              return <g key={t.id} className={'dial-arc' + (active ? ' active' : '') + (active ? ' mode-' + stretch.mode : '')} style={{ '--arc': color }} opacity={faded}>
+              return <g key={t.id} className={'dial-arc' + (active ? ' active' : '') + (active ? ' mode-' + stretch.mode : '') + (active && stretch.sprouted ? ' sprouted' : '')} style={{ '--arc': color }} opacity={faded}>
                 <path className="torus" d={arcD(140, 140, r, piece.a, piece.b)} onPointerDown={timed ? grab(t, half, 'move') : undefined} />
                 <path className="torus-shine" d={arcD(140, 140, r + 1.6, piece.a, piece.b)} />
                 {label}
@@ -291,7 +306,7 @@ export default function ClockWindow({ db, embedded = false, onClose, selectedTod
           </svg>
           {/* Hands only on the dial of the half we are in; the other dial stays clear for picking a time. */}
           {(half === current && nowHere) && <Hands h={h} m={m} seconds={seconds} />}
-          {here && <div className="drop-time">{here}{previewRange ? '–' + previewRange.endTime : ''}<small>{pendingTodo ? '눌러서 시간 배정' : '놓으면 시간 배정'}{previewRange ? ' · 길이는 그대로' : ''}</small></div>}
+          {here && <div className="drop-time">{previewTodos.length > 0 && <em className="drop-time-title">{previewTodos.length > 1 ? `${previewTodos.length}개` : compactTitle(previewTodos[0].title, 18)}</em>}{here}{previewRange ? '–' + previewRange.endTime : ''}<small>{previewRange ? gripInfo(previewRange).length + ' · ' : ''}{pendingTodo ? '눌러서 시간 배정' : '놓으면 시간 배정'}{previewRange ? ' · 길이는 그대로' : ''}</small></div>}
         </div>
         {lens?.half === half && !hover && <Lens lens={lens} half={half} todos={lensItems(scheduled, half, lens.angle * 2, sliceOf)} teams={db.teams} />}
       </div>
@@ -310,10 +325,17 @@ export default function ClockWindow({ db, embedded = false, onClose, selectedTod
       <div className={'clock-date-pill' + (cal ? ' open' : '')} data-clock-date={dragDate}>{dragDate === todayStr() ? '오늘 · ' : ''}{dateLabel(dragDate)}<small>{cal ? '날짜에 놓으면 그날로 옮겨요' : '여기로 가져가면 다른 날로'}</small></div>
       {cal && <DragCalendar month={cal.month} date={dragDate} hover={cal.hover} />}
     </div>}
-    {stretch && <div className={'clock-stretch-label' + (flashing?.kind === 'day' ? ' new-day' : '')} key={flashing?.kind === 'day' ? flashing.at : 'label'} role="status">
-      <b>{(() => { const f = gripFields(stretch); return stretch.mode === 'end' ? `${dateLabel(shownDay)} ${f.endTime}` : stretch.mode === 'start' ? `${dateLabel(shownDay)} ${f.startTime}부터` : `${dateLabel(f.date)} ${f.startTime}${f.endTime ? '–' + (f.endDate ? dateLabel(f.endDate) + ' ' : '') + f.endTime : ''}`; })()}</b>
-      <small>{stretch.place.days > 0 ? `+${stretch.place.days}일 · 다음 날로 넘어갔어요` : stretch.place.days < 0 ? `${stretch.place.days}일 · 전날로` : stretch.place.half ? '오후' : '오전'}{stretch.mode === 'move' ? ' · 통째로 옮기는 중' : stretch.mode === 'start' ? ' · 시작만' : ''}</small>
-    </div>}
+    {/* While a time is moved: which to-do (team colour, title, team), its whole range on its day, and how long it is. */}
+    {stretch && (() => {
+      const f = gripFields(stretch), info = gripInfo(f), team = db.teams.find(x => x.id === stretch.todo.teamId);
+      const where = stretch.place.days > 0 ? `+${stretch.place.days}일 · 다음 날로 넘어갔어요` : stretch.place.days < 0 ? `${stretch.place.days}일 · 전날로` : stretch.place.half ? '오후' : '오전';
+      const doing = stretch.sprouted ? '끝 시간 정하는 중 (시작은 그대로)' : stretch.mode === 'move' ? (stretch.noEnd && !stretch.moved ? '꾹 누르면 끝 시간' : '통째로 옮기는 중') : stretch.mode === 'start' ? '시작만' : '끝 늘리는 중';
+      return <div className={'clock-stretch-label' + (flashing?.kind === 'day' ? ' new-day' : '')} key={flashing?.kind === 'day' ? flashing.at : 'label'} role="status">
+        <span className="clock-stretch-title" style={{ '--team': team?.color || 'var(--accent)' }}><i aria-hidden="true" />{compactTitle(stretch.todo.title, 26)}{team && <em>{team.name}</em>}</span>
+        <b><span className="clock-stretch-date">{dateLabel(f.date)}</span> {info.range}</b>
+        <small>{[info.length, where, doing].filter(Boolean).join(' · ')}</small>
+      </div>;
+    })()}
     <section className="clock-card" aria-label="날짜와 시계">
       <div className="clock-dials">{HALVES.map(dial)}</div>
     </section>

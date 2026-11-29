@@ -91,6 +91,8 @@ app.whenReady().then(async () => {
     assert.equal(await js(`document.querySelector('.roaming-pet').dataset.petInstance`),petInstance);
     assert.equal(await js(`document.documentElement.dataset.clock`),undefined);
     await snap('clock-slide-out');
+    // The day in the clock's head is one line inside its pill (it once got the head's 34px round-button size and spilled out).
+    assert.ok(await js(`{const b=document.querySelector('.clock-dock .clock-day-label'),r=b.getBoundingClientRect(),n=b.closest('.clock-day-nav').getBoundingClientRect();b.scrollWidth<=b.clientWidth+1&&r.height<=34&&r.width>90&&n.height<=40&&r.left>=n.left&&r.right<=n.right}`),'the clock day label must fit on one line: '+await js(`JSON.stringify(document.querySelector('.clock-dock .clock-day-label').getBoundingClientRect())`));
     // Hovering the dial shows a 70° torus lens that magnifies the dial and lists to-dos in that time window. The first
     // dial is always 오전, so at its 9 o'clock the lens reads 08:25 – 09:35 and shows the 09:00 to-do, morning or evening.
     // Both halves are always shown: 오전 12·3·6·9 and 오후 24·15·18·21, no AM/PM switch.
@@ -119,6 +121,7 @@ app.whenReady().then(async () => {
     assert.ok(await js(`(document.querySelector('.clock-stretch-label')?.textContent||'').includes('통째로')`),'grabbing the body says the whole to-do moves');
     for (const a of [295, 305, 315]) { await js(`window.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:5,...window.__clockAt(${a})}))`); await pause(40); }
     assert.ok(await js(`(document.querySelector('.clock-stretch-label')?.textContent||'').includes('10:00–11:00')`),'the label follows the whole span');
+    assert.ok(await js(`{const l=document.querySelector('.clock-stretch-label'),t=l.querySelector('.clock-stretch-title');!!t&&t.textContent.includes('홈페이지')&&t.textContent.includes('Studio')&&!!t.querySelector('i')&&l.textContent.includes('1시간')&&l.getBoundingClientRect().width<innerWidth}`),'while moving, the label also shows which to-do (title, team) and its length: '+await js(`document.querySelector('.clock-stretch-label').textContent`));
     await js(`window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:5,...window.__clockAt(315)}))`);await pause(150);
     assert.deepEqual([db.todos[0].startTime,db.todos[0].endTime],['10:00','11:00'],'the body drag moves start and end together');
     // The dot at the start moves only the start: 10:00–11:00, the start turned by 10° (= 20 min) → 10:20–11:00.
@@ -127,6 +130,30 @@ app.whenReady().then(async () => {
     for (const a of [305, 310]) { await js(`window.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:6,...window.__clockAt(${a})}))`); await pause(40); }
     await js(`window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:6,...window.__clockAt(310)}))`);await pause(150);
     assert.deepEqual([db.todos[0].startTime,db.todos[0].endTime],['10:20','11:00'],'the start dot moves the start only');
+    // A start-only dot: moved at once it moves (still start only); held still it sprouts a 30-minute bar with two dots, and
+    // the pointer then pulls the END (the start stays): 04:00 held, turned +20° (= 40 min) → 04:00–05:10.
+    await js(`window.api.updateTodo('b',{startTime:'04:00',endTime:null,endDate:null})`);await pause(120);
+    const dotDown=id=>js(`document.querySelector('.clock-dial[data-half="0"] .torus-dot').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,button:0,pointerId:${id},...window.__clockAt(120)}))`);
+    await dotDown(7);await pause(40);
+    for (const a of [125, 130]) { await js(`window.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:7,...window.__clockAt(${a})}))`); await pause(40); }
+    await pause(600);assert.ok(await js(`!document.querySelector('.dial-arc.sprouted')`),'a dot moved at once does not sprout');
+    await js(`window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:7,...window.__clockAt(130)}))`);await pause(150);
+    const b=()=>db.todos.find(t=>t.id==='b');
+    assert.deepEqual([b().startTime,b().endTime||null],['04:20',null],'a dot moved at once moves, and stays start-only');
+    await js(`window.api.updateTodo('b',{startTime:'04:00',endTime:null,endDate:null})`);await pause(120);
+    await js(`window.__dialTop=document.querySelector('.clock-dial[data-half="0"]').getBoundingClientRect().top`);
+    await dotDown(8);await pause(250);
+    assert.ok(await js(`!!document.querySelector('.torus-dot.holding')&&!document.querySelector('.dial-arc.sprouted')`),'while held the dot shows the hold ring');
+    await pause(400);
+    assert.ok(await js(`!!document.querySelector('.clock-dial[data-half="0"] .dial-arc.sprouted .torus-knob')&&!!document.querySelector('.dial-arc.sprouted .torus-start.grip')&&(document.querySelector('.clock-stretch-label')?.textContent||'').includes('04:00–04:30')`),'held: a bar with two dots, 04:00–04:30: '+await js(`document.querySelector('.clock-stretch-label')?.textContent`));
+    await snap('clock-dot-sprout');
+    assert.ok(await js(`{const l=document.querySelector('.clock-stretch-label').getBoundingClientRect(),n=document.querySelector('.clock-dock .clock-day-nav').getBoundingClientRect();Math.abs(document.querySelector('.clock-dial[data-half="0"]').getBoundingClientRect().top-window.__dialTop)<8&&l.top>=n.bottom}`),'the grip label floats under the day pill and the dials do not shift');
+    for (const a of [125, 130, 140]) { await js(`window.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:8,...window.__clockAt(${a})}))`); await pause(40); }
+    assert.ok(await js(`(document.querySelector('.clock-stretch-label')?.textContent||'').includes('04:00–05:10')`),'the end follows, the start stays: '+await js(`document.querySelector('.clock-stretch-label')?.textContent`));
+    assert.ok(await js(`{const l=document.querySelector('.clock-stretch-label').textContent;l.includes('오후 산책')&&l.includes('1시간 10분')}`),'the sprouted bar shows its to-do and length');
+    await js(`window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:8,...window.__clockAt(140)}))`);await pause(150);
+    assert.deepEqual([b().startTime,b().endTime],['04:00','05:10'],'held and pulled: start kept, end set');
+    await js(`window.api.updateTodo('b',{startTime:null,endTime:null,endDate:null})`);await pause(120);
     await js(`window.api.updateTodo('a',{startTime:'09:00',endTime:'10:00'})`);await pause(80);
     // A scheduled to-do dragged in from the list previews its whole span at the pointer (length kept), like grabbing the body.
     await js(`{const d=document.querySelector('.clock-dial[data-half="0"]'),r=d.getBoundingClientRect();window.dispatchEvent(new CustomEvent('checker:clock-pointer-move',{detail:{x:r.right-2,y:r.top+r.height/2,ids:['a']}}));}`);await pause(120);

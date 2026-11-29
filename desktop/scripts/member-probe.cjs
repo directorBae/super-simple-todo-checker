@@ -16,6 +16,9 @@ const board = { ok: true, member: { id: 'mj', name: '민지', online: true }, to
     { id: '2', title: '논문 초안 리뷰', date: today, endDate: day(2), status: 'todo', teamId: 't1', startTime: '14:00', endTime: '12:00', doneDays: [] },
     { id: '3', title: '포스터 시안', date: today, status: 'todo', teamId: 't2', doneDays: [] },
     { id: '4', title: '장보기', date: day(1), status: 'todo', teamId: null, doneDays: [] },
+    // Before today (the server sends a week back): they must show too, above today.
+    { id: '5', title: '지난주 실험 보고', date: day(-3), status: 'done', teamId: 't1', doneDays: [] },
+    { id: '6', title: '못 끝낸 발표 자료', date: day(-1), status: 'todo', teamId: 't2', doneDays: [] },
   ] };
 let asked = null;
 ipcMain.handle('smoke:state', () => db);
@@ -49,8 +52,16 @@ app.whenReady().then(async () => {
     await js('document.querySelector(".work-member.peekable").click()'); await pause(1500);
     if (asked?.member !== 'mj' || asked?.team !== 'w1') throw Error('asked for ' + JSON.stringify(asked));
     const text = await js('document.querySelector(".member-window").innerText');
-    for (const s of ['민지의 Work', '숨긴 할 일 2개', '논문 초안 리뷰', '(1일차)', '(2일차)', '연구', '디자인', '장보기']) if (!text.includes(s)) throw Error('missing ' + s + ' in ' + text);
+    for (const s of ['민지의 Work', '숨긴 할 일 2개', '논문 초안 리뷰', '(1일차)', '(2일차)', '연구', '디자인', '장보기', '지난 할 일', '2개 · 지난 7일', '지난주 실험 보고', '못 끝낸 발표 자료']) if (!text.includes(s)) throw Error('missing ' + s + ' in ' + text);
     if (!await js('!!document.querySelector(".window-pet .pixel-pet-sprite")')) throw Error('no pet');
+    // Past days come before today, oldest first; the 지난 할 일 line folds them away and back.
+    const order = await js('[...document.querySelectorAll(".member-day")].map(s=>s.className.includes("past")?"past":s.className.includes("today")?"today":"ahead").join(",")');
+    if (!order.startsWith('past,past,today')) throw Error('past days must come first: ' + order);
+    if (text.indexOf('지난주 실험 보고') > text.indexOf('못 끝낸 발표 자료') || text.indexOf('못 끝낸 발표 자료') > text.indexOf('오늘')) throw Error('past days out of order');
+    await snap('window-past');
+    await js('document.querySelector(".member-past-toggle").click()'); await pause(200);
+    if (await js('document.querySelector(".member-window").innerText.includes("지난주 실험 보고")') || !await js('document.querySelector(".member-window").innerText.includes("논문 초안 리뷰")')) throw Error('folding must hide only the past');
+    await js('document.querySelector(".member-past-toggle").click()'); await pause(200);
     await snap('window'); await pause(4500); await snap('window-pet-moved');
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); await pause(300);
     if (await js('!!document.querySelector(".member-window")')) throw Error('Esc did not close');

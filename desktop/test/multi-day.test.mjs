@@ -43,3 +43,21 @@ test('moving a part moves the whole span so that part lands on the target day', 
   // Changing the span keeps only checks still inside it.
   assert.deepEqual(spanPatch(t, { date: '2026-11-04', endDate: '2026-11-04', startTime: '10:00', endTime: '11:00' }), { date: '2026-11-04', endDate: null, startTime: '10:00', endTime: '11:00', doneDays: ['2026-11-04'] });
 });
+
+test("a teammate's board: the days before today that had to-dos (what the server sent, from `from`), then today and the two weeks ahead", async () => {
+  const { boardDays } = await import('../../shared/multi-day.js');
+  const board = { today: '2026-11-29', from: '2026-11-22', todos: [
+    { id: 'old', title: '지난 주 보고서', date: '2026-11-24', status: 'done' },
+    { id: 'late', title: '못 끝낸 일', date: '2026-11-27', status: 'todo' },
+    { id: 'trip', title: '출장', date: '2026-11-21', endDate: '2026-11-23', status: 'todo' },
+    { id: 'now', title: '오늘 일', date: '2026-11-29', status: 'todo' },
+    { id: 'next', title: '다음 주', date: '2026-12-02', status: 'todo' },
+  ] };
+  const { past, ahead } = boardDays(board);
+  assert.deepEqual(past.map((d) => d.day), ['2026-11-22', '2026-11-23', '2026-11-24', '2026-11-27'], 'only past days with to-dos, oldest first');
+  assert.deepEqual(past[0].list.map((t) => t.id), ['trip'], 'a multi-day to-do shows on its days inside the window');
+  assert.equal(past[0].list[0].span.n, 2);
+  assert.deepEqual(ahead.map((d) => d.day), ['2026-11-29', '2026-12-02'], 'today always, then days with to-dos');
+  assert.equal(past.reduce((n, d) => n + d.list.length, 0), 4);
+  assert.deepEqual(boardDays({ today: '2026-11-29', todos: [] }), { past: [], ahead: [{ day: '2026-11-29', list: [] }] }, 'an older server without `from`: no past days, today still shown');
+});

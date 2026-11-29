@@ -64,3 +64,27 @@ test('a to-do dropped on the clock keeps its length (like grabbing its body); a 
   assert.deepEqual(movedTo({ date: '2026-11-07', endDate: '2026-11-08', startTime: '20:00', endTime: '08:00' }, '2026-11-07', '21:00'), { date: '2026-11-07', endDate: '2026-11-08', startTime: '21:00', endTime: '09:00' });
   assert.deepEqual(movedTo({ date: '2026-11-07', startTime: '23:00', endTime: '24:00' }, '2026-11-07', '23:30'), { date: '2026-11-07', endDate: '2026-11-08', startTime: '23:30', endTime: '00:30' });
 });
+
+test('a start-only to-do held down sprouts an end: a 30-minute bar whose end then turns with the pointer — the start stays', async () => {
+  const { sproutStart, SPROUT_MIN, HOLD_MS, HOLD_PX } = await import('../../shared/clock-span.js');
+  assert.equal(SPROUT_MIN, 30); assert.ok(HOLD_MS >= 300 && HOLD_MS <= 700); assert.ok(HOLD_PX > 0);
+  const start = new Date(2026, 10, 7, 9).getTime();
+  let st = sproutStart(start, 270);
+  assert.equal(st.start, start); assert.equal(st.end, start + 30 * 60_000, 'two dots, 30 minutes apart, at once'); assert.equal(gripAt(st), st.end);
+  for (let a = 270; a <= 300; a += 10) st = gripMove(st, a); // +30° = +1 h
+  assert.equal(st.start, start, 'the start is fixed'); assert.equal(st.end, start + 90 * 60_000);
+  for (let a = 300; a >= 200; a -= 10) st = gripMove(st, a); // pulled far back: never before start + 5 min
+  assert.equal(st.start, start); assert.equal(st.end, start + 5 * 60_000);
+});
+
+test('while a time is moved the label shows the whole range and its length', async () => {
+  const { gripInfo, lengthLabel } = await import('../../shared/clock-span.js');
+  assert.equal(lengthLabel(40 * 60_000), '40분');
+  assert.equal(lengthLabel(60 * 60_000), '1시간');
+  assert.equal(lengthLabel(70 * 60_000), '1시간 10분');
+  assert.equal(lengthLabel(26 * 3600_000), '1일 2시간');
+  assert.equal(lengthLabel(48 * 3600_000), '2일');
+  assert.deepEqual(gripInfo({ date: '2026-11-28', endDate: null, startTime: '04:00', endTime: '05:10' }), { range: '04:00–05:10', length: '1시간 10분' });
+  assert.deepEqual(gripInfo({ date: '2026-11-28', endDate: '2026-11-29', startTime: '22:00', endTime: '02:00' }), { range: '22:00–11/29 02:00', length: '4시간' });
+  assert.deepEqual(gripInfo({ date: '2026-11-28', endDate: null, startTime: '04:00', endTime: null }), { range: '04:00', length: '' });
+});

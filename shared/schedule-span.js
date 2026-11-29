@@ -35,10 +35,12 @@ export function tickStep(msPerPx) {
   const label = STEPS.find((s) => s >= tick && s / msPerPx >= 70) || STEPS.at(-1);
   return { tick, label };
 }
-// How finely a dragged handle snaps: a few pixels' worth, rounded to a sensible step (5 min … a day).
+// How finely a dragged handle snaps: a few pixels' worth, rounded to a sensible step (10 min … a day). Never finer than
+// 10 minutes — plans to the minute were too fiddly (user, 2026-11-28) — and every step is a multiple of 10 minutes.
+export const FINE_STEP = 10 * MIN;
 export function snapStep(msPerPx, timed = true) {
   if (!timed) return DAY;
-  return [5 * MIN, 15 * MIN, 30 * MIN, HOUR, 3 * HOUR, DAY].find((s) => s / msPerPx >= 6) || DAY;
+  return [FINE_STEP, 30 * MIN, HOUR, 3 * HOUR, DAY].find((s) => s / msPerPx >= 6) || DAY;
 }
 // Rounds to a step in local time (days start at local midnight).
 export function snap(ms, step) {
@@ -67,12 +69,12 @@ export function wobble(state, x, now) {
   return { ...state, x, dir: dir || state.dir, zoomIn: false };
 }
 
-// Smooth dragging: a handle follows the pointer to the minute, and only sticks to a round time (the zoom's snap step)
-// when it comes within a few pixels of one; on letting go it settles on the nearest round time.
+// Dragging: a handle follows the pointer in 10-minute steps, and sticks to a rounder time (the zoom's snap step) when it
+// comes within a few pixels of one; on letting go it settles on the nearest round time.
 export function magnet(ms, msPerPx, timed = true, px = 3) {
   const step = snapStep(msPerPx, timed), s = snap(ms, step), reach = Math.min(px, (step / msPerPx) * 0.18);
   if (Math.abs(s - ms) / msPerPx <= reach) return s;
-  return timed ? Math.round(ms / MIN) * MIN : ms;
+  return timed ? snap(ms, FINE_STEP) : ms;
 }
 // A handle swung back and forth over a spot (three quick turns of at least `minPx` each) means "let me find this
 // exactly": zoom in. Returns the new tracker state and whether to zoom.

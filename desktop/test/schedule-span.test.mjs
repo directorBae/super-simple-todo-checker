@@ -18,7 +18,7 @@ test('spans round-trip through instants; an end at midnight belongs to the day b
 test('the banner: coarser ticks and snapping as it zooms out; quick back-and-forth asks to zoom in', () => {
   assert.deepEqual(tickStep(MIN / 4), { tick: 5 * MIN, label: 30 * MIN });
   assert.equal(tickStep(10 * MIN).label, 12 * HOUR); // 72px apart
-  assert.equal(snapStep(MIN / 2), 5 * MIN);
+  assert.equal(snapStep(MIN / 2), 10 * MIN, 'never finer than 10 minutes');
   assert.equal(snapStep(20 * MIN), 3 * HOUR);
   assert.equal(snapStep(MIN, false), DAY);
   const t = new Date(2026, 10, 3, 10, 7).getTime();
@@ -30,10 +30,13 @@ test('the banner: coarser ticks and snapping as it zooms out; quick back-and-for
   w = wobble(w, 30, 350); w = wobble(w, 20, 2000); assert.equal(w.zoomIn, false, 'slow turns do not');
 });
 
-test('smooth dragging: a handle moves by the minute and only sticks right next to a round time; swings zoom in', async () => {
+test('dragging: a handle moves in 10-minute steps and sticks right next to a rounder time; swings zoom in', async () => {
   const { magnet, swing, MIN } = await import('../../shared/schedule-span.js');
   const base = new Date(2026, 10, 7, 14, 0).getTime(), zoom = 3 * MIN; // 3 minutes a pixel: round times every 30 min
-  assert.equal(magnet(base + 13 * MIN, zoom), base + 13 * MIN, 'between round times: to the minute');
+  assert.equal(magnet(base + 13 * MIN, zoom), base + 10 * MIN, 'between round times: to 10 minutes, never to the minute');
+  assert.equal(magnet(base + 16 * MIN, MIN / 4), base + 20 * MIN, 'zoomed right in: still 10 minutes');
+  for (const z of [MIN / 6, MIN / 2, MIN, 3 * MIN]) for (let m = 0; m < 60; m += 1) assert.equal(new Date(magnet(base + m * MIN + 7000, z)).getMinutes() % 10, 0, 'every timed handle position is on a 10-minute mark');
+  assert.equal(magnet(base + 13 * MIN + 7000, zoom, false), base + 13 * MIN + 7000, 'days only (no times): unchanged');
   assert.equal(magnet(base + 30 * MIN + 4 * MIN, zoom), base + 30 * MIN, 'a pixel or so from 14:30: sticks to it');
   assert.equal(magnet(base + 30 * MIN + 20 * 1000, zoom), base + 30 * MIN);
   let s = {}, z = false;

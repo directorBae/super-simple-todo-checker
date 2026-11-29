@@ -62,6 +62,22 @@ export function gripMove(st, angle) {
 }
 // The instant under the grip right now.
 export const gripAt = (st) => (st.mode === 'end' ? st.end : st.start) + (st.offset || 0);
+// A to-do with only a start (a dot on the dial), held down without moving for HOLD_MS: it sprouts an end — a short bar
+// with two dots, SPROUT_MIN long — and from there the pointer turns the END only (the start stays), like its end knob.
+export const SPROUT_MIN = 30, HOLD_MS = 450, HOLD_PX = 6;
+export const sproutStart = (startMs, angle, minutes = SPROUT_MIN) => gripStart({ start: startMs, end: startMs + minutes * 60_000 }, angle, 'end');
+// What the grip label says about the to-do being moved: its whole time range (the end's date when it ends on another
+// day) and how long it is — "04:00–05:10", "1시간 10분". A start-only to-do: just its start, no length.
+export function lengthLabel(ms) {
+  const m = Math.round(ms / 60_000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+  return [d && `${d}일`, h && `${h}시간`, mm && `${mm}분`].filter(Boolean).join(' ') || '0분';
+}
+export function gripInfo(f) {
+  if (!f.endTime) return { range: f.startTime || '', length: '' };
+  const later = f.endDate && f.endDate !== f.date, [, em, ed] = later ? f.endDate.split('-').map(Number) : [];
+  const r = toRange(f);
+  return { range: `${f.startTime}–${later ? `${em}/${ed} ` : ''}${f.endTime}`, length: lengthLabel(r.end - r.start) };
+}
 // A to-do dropped on the clock at `time` of `day` keeps its length — it starts there and ends as long after as before
 // (like grabbing its body). One with only a start stays a start only; one without times gets just the start.
 export function movedTo(todo, day, time) {

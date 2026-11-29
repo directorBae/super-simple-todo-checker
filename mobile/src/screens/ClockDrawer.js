@@ -9,7 +9,7 @@ import { LENS, PILL, aimAngle, at, compactTitle, estimatePill, halfOf, lensGlass
 import * as Haptics from 'expo-haptics';
 import { todosOn, spanPatch, addDay } from '../../../shared/multi-day.js';
 import { toRange, fromRange } from '../../../shared/schedule-span.js';
-import { slice, onHalf, arcD, pointAt, angleAt, gripStart, gripMove, gripAt, movedTo, placeOf, lensItems, DAY_MIN } from '../../../shared/clock-span.js';
+import { slice, onHalf, arcD, pointAt, angleAt, gripStart, gripMove, gripAt, movedTo, placeOf, lensItems, sproutStart, HOLD_MS, HOLD_PX, gripInfo, DAY_MIN } from '../../../shared/clock-span.js';
 
 const pad=n=>String(n).padStart(2,'0');
 const ACCENT_2='#8b5cf6';
@@ -29,7 +29,7 @@ const DialFace=memo(function DialFace({size,half,own,arcs=[],hands,d}) {
   {Array.from({length:60},(_,i)=>{const a=i*Math.PI/30,r=i%5?122:116;return <Line key={i} x1={140+Math.sin(a)*r} y1={140-Math.cos(a)*r} x2={140+Math.sin(a)*126} y2={140-Math.cos(a)*126} stroke={i%5?d.muted:d.text} strokeOpacity={i%5?.35:.55} strokeWidth={i%5?1:2} strokeLinecap="round"/>;})}
   {[12,3,6,9].map(n=><SvgText key={n} x={140+Math.sin(n*Math.PI/6)*102} y={145-Math.cos(n*Math.PI/6)*102} textAnchor="middle" fill={d.muted} fontFamily="Pretendard" fontSize="13" fontWeight="500">{half?n%12+12+(n===12?12:0):n}</SvgText>)}
   {/* The day's to-dos: a torus arc over the time each takes (a dot when it only has a start), a knob at its end. */}
-  {arcs.map(x=>x.b==null?<Circle key={x.id} cx={pointAt(140,140,x.r,x.a)[0]} cy={pointAt(140,140,x.r,x.a)[1]} r={4.6} fill={x.color} stroke="#fff" strokeWidth={1.4} opacity={x.done?0.45:1}/>
+  {arcs.map(x=>x.b==null?<Circle key={x.id} cx={pointAt(140,140,x.r,x.a)[0]} cy={pointAt(140,140,x.r,x.a)[1]} r={x.active?7:4.6} fill={x.color} stroke="#fff" strokeWidth={x.active?2.6:1.4} opacity={x.done?0.45:1}/>
    :<G key={x.id} opacity={x.done?0.4:1}>
     <Path d={arcD(140,140,x.r,x.a,x.b)} fill="none" stroke={x.color} strokeWidth={x.active?9:7.5} strokeLinecap="round" strokeOpacity={0.85}/>
     <Path d={arcD(140,140,x.r+1.8,x.a,x.b)} fill="none" stroke="#fff" strokeWidth={1.5} strokeLinecap="round" strokeOpacity={0.5}/>
@@ -141,7 +141,8 @@ const ClockDrawer=forwardRef(function ClockDrawer({visible,camera,db,api,pending
  // A grip on a to-do's arc — its end knob (stretch), its start dot (the start moves) or its body (the whole thing
  // moves, length kept): { id, todo, mode, noEnd, baseDay, ref, cx, cy, st, place, flash } (page coordinates). While it
  // runs the clock shows the day the gripped point has reached; turning is measured around the dial under the finger.
- const [stretch,setStretch]=useState(null),flashAnim=useRef(new Animated.Value(0)).current;
+ const [stretch,setStretch]=useState(null),flashAnim=useRef(new Animated.Value(0)).current,hold=useRef(null);
+ useEffect(()=>()=>clearTimeout(hold.current),[]);
  const shownDay=stretch?addDay(stretch.baseDay,stretch.place.days):day;
  const gripFields=s=>({...fromRange({start:s.st.start,end:s.st.end,timed:true}),...(s.noEnd?{endTime:null,endDate:null}:{})});
  // A to-do being brought in previews where it would land, with its length kept.
@@ -165,18 +166,29 @@ const ClockDrawer=forwardRef(function ClockDrawer({visible,camera,db,api,pending
   const anchor=hit.anchor!=null&&todo.endTime?Math.min(range.end,Math.max(range.start,toRange({date:day},day).start+Math.round(hit.anchor+half*720)*60_000)):null;
   clearLens();Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(()=>{});
   const st=gripStart(range,angleAt(pageX,pageY,cx,cy),hit.mode,anchor);
-  setStretch({id:todo.id,todo,mode:hit.mode,noEnd:!todo.endTime,baseDay:day,ref:half,cx,cy,st,place:placeOf(gripAt(st),day),flash:null});return true;};
+  setStretch({id:todo.id,todo,mode:hit.mode,noEnd:!todo.endTime,baseDay:day,ref:half,cx,cy,st,place:placeOf(gripAt(st),day),flash:null,x0:pageX,y0:pageY,moved:false});
+  // A dot (a start only) held still: it sprouts a short bar with two dots, and the finger from there pulls its END round
+  // the dial — the start stays. Moving before then just moves the dot, as before.
+  clearTimeout(hold.current);
+  if(hit.mode==='move'&&!todo.endTime&&todo.startTime)hold.current=setTimeout(()=>setStretch(s=>{
+   if(!s||s.id!==todo.id||s.moved)return s;
+   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(()=>{});
+   const sp=sproutStart(range.start,s.st.last);return {...s,mode:'end',noEnd:false,sprouted:true,st:sp,place:placeOf(gripAt(sp),s.baseDay)};}),HOLD_MS);
+  return true;};
  const moveEnd=(pageX,pageY)=>setStretch(s=>{if(!s)return s;let {ref,cx,cy,st}=s;
+  // Still waiting to see if a dot is being held: a small wobble neither moves it nor cancels the hold.
+  if(!s.moved&&Math.hypot(pageX-s.x0,pageY-s.y0)<=HOLD_PX)return s;
+  if(!s.moved)clearTimeout(hold.current);
   const over=dialAt(pageX,pageY),f=over&&frames.current[over.half];
   if(over&&over.half!==ref&&f){ref=over.half;cx=f.left+f.w/2;cy=f.top+f.h/2;st={...st,last:angleAt(pageX,pageY,cx,cy)};} // carries on from the other dial
   st=gripMove(st,angleAt(pageX,pageY,cx,cy));const place=placeOf(gripAt(st),s.baseDay);
   const crossed=place.days!==s.place.days?{kind:'day',at:Date.now(),days:place.days,on:ref,back:place.days<s.place.days}:place.half!==s.place.half?{kind:'half',half:place.half,at:Date.now(),on:ref}:null;
   if(crossed){Haptics.notificationAsync(crossed.kind==='day'?Haptics.NotificationFeedbackType.Success:Haptics.NotificationFeedbackType.Warning).catch(()=>{});flashAnim.setValue(1);Animated.timing(flashAnim,{toValue:0,duration:1300,delay:250,useNativeDriver:true}).start();}
   else if(st.end!==s.st.end||st.start!==s.st.start)Haptics.selectionAsync().catch(()=>{});
-  return {...s,ref,cx,cy,st,place,flash:crossed||s.flash};});
+  return {...s,ref,cx,cy,st,place,flash:crossed||s.flash,moved:true};});
  const md=iso=>iso.slice(5).replace('-','/');
- const releaseEnd=()=>setStretch(s=>{if(s){const f=gripFields(s);api.updateTodo(s.id,spanPatch(s.todo,f));
-  setNotice(s.mode==='end'?`${f.endDate?md(f.endDate)+' ':''}${f.endTime}까지 · ${s.todo.title}`:s.mode==='start'?`${f.startTime}부터 · ${s.todo.title}`:`${md(f.date)} ${f.startTime}${f.endTime?'–'+f.endTime:''} · ${s.todo.title}`);}return null;});
+ const releaseEnd=()=>setStretch(s=>{clearTimeout(hold.current);if(s){const f=gripFields(s);api.updateTodo(s.id,spanPatch(s.todo,f));
+  setNotice(s.sprouted?`${f.startTime}–${f.endTime} · ${s.todo.title}`:s.mode==='end'?`${f.endDate?md(f.endDate)+' ':''}${f.endTime}까지 · ${s.todo.title}`:s.mode==='start'?`${f.startTime}부터 · ${s.todo.title}`:`${md(f.date)} ${f.startTime}${f.endTime?'–'+f.endTime:''} · ${s.todo.title}`);}return null;});
  const glass={borderWidth:1,borderColor:d.edge,overflow:'hidden'};
  const toast=pending?pending.title:notice;
  const sizes=t=>measured[pillKey(t,pillMax)]||estimatePill(t.label||t.startTime,t.title,pillMax);
@@ -225,13 +237,17 @@ const ClockDrawer=forwardRef(function ClockDrawer({visible,camera,db,api,pending
    </View>}
    <View style={{alignItems:'center',gap:16,marginTop:24}}>{HALVES.map(dialView)}</View>
    <Text style={{position:'absolute',top:18,left:24,fontSize:11,color:d.muted}}>시계</Text>
-   {stretch&&(()=>{const f=gripFields(stretch),nd=stretch.flash?.kind==='day',big=stretch.mode==='end'?`${Number(shownDay.slice(5,7))}월 ${Number(shownDay.slice(8))}일 ${f.endTime}`:stretch.mode==='start'?`${Number(shownDay.slice(5,7))}월 ${Number(shownDay.slice(8))}일 ${f.startTime}부터`:`${md(f.date)} ${f.startTime}${f.endTime?'–'+(f.endDate?md(f.endDate)+' ':'')+f.endTime:''}`;
-    return <Animated.View pointerEvents="none" style={[glass,{position:'absolute',top:12,alignSelf:'center',paddingHorizontal:18,paddingVertical:7,borderRadius:16,backgroundColor:'#ffffffe6',alignItems:'center',borderColor:nd?d.accent:d.edge,transform:[{scale:nd?flashAnim.interpolate({inputRange:[0,1],outputRange:[1,1.16]}):1}]}]}>
-     <Text style={{fontSize:16,fontWeight:'800',color:d.text,fontVariant:['tabular-nums']}}>{big}</Text>
-     <Text style={{fontSize:11,color:stretch.place.days?d.accent:d.muted,fontWeight:stretch.place.days?'700':'400'}}>{stretch.place.days>0?`+${stretch.place.days}일 · 다음 날로 넘어갔어요`:stretch.place.days<0?`${stretch.place.days}일 · 전날로`:stretch.place.half?'오후':'오전'}{stretch.mode==='move'?' · 통째로 옮기는 중':stretch.mode==='start'?' · 시작만':''}</Text>
+   {/* While a time is moved: which to-do (team colour, title), its whole range on its day, and how long it is. */}
+   {stretch&&(()=>{const f=gripFields(stretch),nd=stretch.flash?.kind==='day',info=gripInfo(f),color=teamColor(stretch.todo),[,fm,fd]=f.date.split('-').map(Number);
+    const where=stretch.place.days>0?`+${stretch.place.days}일 · 다음 날로 넘어갔어요`:stretch.place.days<0?`${stretch.place.days}일 · 전날로`:stretch.place.half?'오후':'오전';
+    const doing=stretch.sprouted?'끝 시간 정하는 중 (시작은 그대로)':stretch.mode==='move'?(stretch.noEnd&&!stretch.moved?'꾹 누르면 끝 시간':'통째로 옮기는 중'):stretch.mode==='start'?'시작만':'끝 늘리는 중';
+    return <Animated.View pointerEvents="none" style={[glass,{position:'absolute',top:12,alignSelf:'center',maxWidth:box.width-64,paddingHorizontal:18,paddingVertical:7,borderRadius:16,backgroundColor:'#ffffffe6',alignItems:'center',gap:1,borderColor:nd?d.accent:d.edge,transform:[{scale:nd?flashAnim.interpolate({inputRange:[0,1],outputRange:[1,1.16]}):1}]}]}>
+     <View style={{flexDirection:'row',alignItems:'center',gap:6,maxWidth:'100%'}}><View style={{width:8,height:8,borderRadius:4,backgroundColor:color}}/><Text numberOfLines={1} style={{flexShrink:1,fontSize:13,fontWeight:'600',color:d.text}}>{stretch.todo.title}</Text></View>
+     <Text style={{fontSize:16,fontWeight:'800',color:d.text,fontVariant:['tabular-nums']}}>{fm}/{fd} {info.range}</Text>
+     <Text numberOfLines={1} style={{fontSize:11,color:stretch.place.days?d.accent:d.muted,fontWeight:stretch.place.days?'700':'400'}}>{[info.length,where,doing].filter(Boolean).join(' · ')}</Text>
     </Animated.View>;})()}
    {/* The day the clock is working on: a to-do brought in from another day keeps its own date (only the time is set). */}
-   {!pending&&(()=>{const [y,mo,dd]=day.split('-').map(Number),w='일월화수목금토'[new Date(y,mo-1,dd).getDay()];return <View style={[glass,{position:'absolute',top:12,alignSelf:'center',flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:8,paddingVertical:5,borderRadius:99,backgroundColor:'#ffffffe0'}]}>
+   {!pending&&!stretch&&(()=>{const [y,mo,dd]=day.split('-').map(Number),w='일월화수목금토'[new Date(y,mo-1,dd).getDay()];return <View style={[glass,{position:'absolute',top:12,alignSelf:'center',flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:8,paddingVertical:5,borderRadius:99,backgroundColor:'#ffffffe0'}]}>
      <Pressable accessibilityRole="button" accessibilityLabel="전날" hitSlop={8} onPress={()=>setDayOffset(n=>n-1)} style={{paddingHorizontal:8,paddingVertical:3}}><Text style={{fontSize:13,color:d.muted}}>◀</Text></Pressable>
      <Pressable accessibilityRole="button" accessibilityLabel="오늘로" onPress={()=>setDayOffset(0)}><Text style={{fontSize:14,fontWeight:'700',color:dayOffset?d.accent:d.text}}>{dayOffset===0?'오늘 · ':dayOffset===1?'내일 · ':dayOffset===-1?'어제 · ':''}{mo}월 {dd}일 ({w})</Text></Pressable>
      <Pressable accessibilityRole="button" accessibilityLabel="다음 날" hitSlop={8} onPress={()=>setDayOffset(n=>n+1)} style={{paddingHorizontal:8,paddingVertical:3}}><Text style={{fontSize:13,color:d.muted}}>▶</Text></Pressable>

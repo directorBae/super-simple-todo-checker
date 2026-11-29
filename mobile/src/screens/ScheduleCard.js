@@ -7,7 +7,7 @@ import { Text } from '../text.js';
 import { useDesign, Button } from '../design.js';
 import { todayStr, localDateStr } from '../util.js';
 import { spanPatch } from '../../../shared/multi-day.js';
-import { toRange, fromRange, tickStep, snapStep, snap, fitZoom, clampZoom, tickLabel, magnet, dragFrame, dayOf, DAY, HOUR } from '../../../shared/schedule-span.js';
+import { toRange, fromRange, tickStep, snapStep, snap, fitZoom, clampZoom, tickLabel, magnet, dragFrame, dayOf, DAY, HOUR, FINE_STEP } from '../../../shared/schedule-span.js';
 
 /*
  * The schedule card on the phone (as on PC: desktop/src/ScheduleCard.jsx): tapping a line's time or calendar
@@ -50,7 +50,7 @@ function Banner({ range, setRange }) {
     g.recent = [...(g.recent || []).filter((p) => now - p.t < 500), { x, t: now }];
     const { zoom, center } = dragFrame(v.current, { part: g.part, x, w: W, dt, range: r.current, recent: g.recent, held: (now - g.began) / 1000 });
     if (zoom !== v.current.zoom || center !== v.current.center) { v.current = { zoom, center }; setView(v.current); }
-    const ms = magnet(center - (W / 2) * zoom + x * zoom, zoom, r.current.timed), min = 5 * 60_000;
+    const ms = magnet(center - (W / 2) * zoom + x * zoom, zoom, r.current.timed), min = FINE_STEP;
     const next = g.part === 'start' ? { ...r.current, start: Math.min(ms, r.current.end - min) } : { ...r.current, end: Math.max(ms, r.current.start + min) };
     if (next.start !== r.current.start || next.end !== r.current.end) {
       if (snapStep(zoom, next.timed) <= HOUR && snap(next[g.part], snapStep(zoom, next.timed)) === next[g.part]) Haptics.selectionAsync().catch(() => {});

@@ -52,8 +52,31 @@ app.whenReady().then(async () => {
     await ev('.sched-card .date-cal-actions .primary', ['mousedown']); await pause(60);
     await ev('.sched-card .date-cal-actions .primary', ['mouseup', 'click']);
     await result('C (Enter, then click)');
+    // D: the time bar's end handle dragged a few pixels at a time moves in 10-minute steps (never to the minute), and
+    // what is saved is on a 10-minute mark too.
+    db.todos[0].startTime = '14:30'; db.todos[0].endTime = '15:30'; patches = []; win.webContents.send('smoke:db', db); await pause(200);
+    await js(`document.querySelector('.memo-line[data-todo-id="a"]').dispatchEvent(new MouseEvent("mouseover",{bubbles:true}))`);
+    await ev('.memo-line[data-todo-id="a"] .memo-actions button[title="날짜·시간 설정"]', ['click']); await pause(500);
+    const times = () => js(`[...document.querySelectorAll('.sched-card .time-display')].map(e=>e.textContent).join(' | ')`);
+    // Synthetic pointers are not live pointers: capturing one would throw, so capture is a no-op here.
+    await js(`Element.prototype.setPointerCapture=function(){};0`);
+    await js(`{const h=document.querySelector('.sched-card .sched-handle.end'),r=h.getBoundingClientRect();window.__hx=r.left+r.width/2;window.__hy=r.top+r.height/2;h.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,button:0,pointerId:3,clientX:window.__hx,clientY:window.__hy}));}`);
+    const seen = new Set();
+    for (let dx = 2; dx <= 60; dx += 2) {
+      await js(`document.querySelector('.sched-banner').dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:3,clientX:window.__hx+${dx},clientY:window.__hy}))`); await pause(30);
+      const t = await times(); seen.add(t);
+      const mins = [...t.matchAll(/\d{1,2}:(\d{2})/g)].map((m) => Number(m[1]));
+      if (mins.some((m) => m % 10)) throw Error('the time bar moved to a time off the 10-minute grid: ' + t);
+    }
+    await js(`document.querySelector('.sched-banner').dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:3,clientX:window.__hx+60,clientY:window.__hy}))`); await pause(150);
+    console.log('D (time bar drag)  → shown while dragging:', [...seen].join('  /  '));
+    if (seen.size < 2) throw Error('the end handle did not move');
+    await ev('.sched-card .date-cal-actions .primary', ['mousedown', 'mouseup', 'click']); await pause(400);
+    const saved = patches.at(-1)?.patch || {};
+    console.log('   saved:', saved.startTime, saved.endTime);
+    if (saved.startTime !== '14:30' || !saved.endTime || Number(saved.endTime.slice(3)) % 10) throw Error('saved off the 10-minute grid: ' + JSON.stringify(saved));
     if (errors.length) console.log('console errors:', errors.join(' / '));
-    console.log('schedule probe passed: 확정 saves the typed time — in one go, person-paced, and after Enter');
+    console.log('schedule probe passed: 확정 saves the typed time — in one go, person-paced, and after Enter; the time bar moves in 10-minute steps');
   } catch (e) { console.error(e.message); process.exitCode = 1; }
   app.quit();
 });

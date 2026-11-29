@@ -64,3 +64,16 @@ export function spanPatch(t, { date, endDate, startTime, endTime }) {
   if (t.doneDays?.length) patch.doneDays = t.doneDays.filter((d) => days.includes(d));
   return patch;
 }
+
+// A teammate's board (read only, PC/web member window and the phone's member sheet): the server sends their to-dos from
+// `from` (a week back) to two weeks ahead. Shown: the days before today that had to-dos (oldest first), then today
+// (always) and the days ahead that have some. Each day: { day, list } with multi-day parts as on one's own board.
+export const BOARD_AHEAD_DAYS = 14;
+export function boardDays(board, ahead = BOARD_AHEAD_DAYS) {
+  const byTime = (a, b) => (a.startTime || '99').localeCompare(b.startTime || '99') || (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+  const at = (day) => ({ day, list: todosOn(board.todos || [], day).sort(byTime) });
+  const from = board.from && board.from < board.today ? board.from : board.today, past = [];
+  for (let day = from; day < board.today; day = addDay(day, 1)) { const d = at(day); if (d.list.length) past.push(d); }
+  const later = Array.from({ length: ahead }, (_, i) => at(addDay(board.today, i))).filter((d, i) => i === 0 || d.list.length);
+  return { past, ahead: later };
+}
