@@ -7,6 +7,13 @@ const path = require('node:path'), fs = require('node:fs');
 
 const mobile = path.resolve(__dirname, '../../mobile');
 const req = (m) => require(require.resolve(m, { paths: [mobile] }));
+// The Mac build on GitHub (desktop-release.yml) installs only desktop/ and server/ packages, so the phone's parser is
+// not there: skip it in CI only. On the PC gate (no CI variable) a missing parser still fails loudly.
+const hasParser = (() => { try { require.resolve('@babel/parser', { paths: [mobile] }); return true; } catch { return false; } })();
+if (!hasParser && process.env.CI) {
+  test('phone code: every name is declared (skipped — mobile packages not installed in CI)', { skip: true }, () => {});
+  return;
+}
 const { parse } = req('@babel/parser');
 const traverse = req('@babel/traverse').default;
 
