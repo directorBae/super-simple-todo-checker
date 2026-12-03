@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, ScrollView, Pressable, TextInput, Alert, Animated, Easing, Vibration, Platform, StyleSheet } from 'react-native';
+import { View, ScrollView, Pressable, TextInput, Alert, Animated, Easing, Vibration, Platform, StyleSheet, Modal } from 'react-native';
 import Svg, { Circle, Path, Defs, RadialGradient, Stop } from 'react-native-svg';
 import { Text } from '../text.js';
 import { useDesign, Surface, Button, Sheet } from '../design.js';
@@ -441,12 +441,24 @@ export function IncomingDive() {
   </View>;
 }
 
+// One camera or shared screen in a call (LiveKit's view; not in the web preview). Tapping it opens it large.
+function VideoTile({ v, style, large = false, onPress }) {
+  if (Platform.OS === 'web') return null;
+  const { VideoTrack } = require('@livekit/react-native');
+  const label = (v.me ? '나' : v.name) + (v.screen ? '의 화면' : '');
+  return <Pressable accessibilityRole="button" accessibilityLabel={label + (large ? ' 닫기' : ' 크게 보기')} onPress={onPress} style={[{ borderRadius: large ? 0 : 14, overflow: 'hidden', backgroundColor: '#0b1020' }, style]}>
+    <VideoTrack trackRef={v.ref} style={{ flex: 1 }} objectFit={v.screen || large ? 'contain' : 'cover'} mirror={v.me && !v.screen} zOrder={large ? 1 : 0} />
+    <View pointerEvents="none" style={{ position: 'absolute', left: 8, bottom: 8, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, backgroundColor: '#080e2899' }}><Text numberOfLines={1} style={{ color: '#fff', fontSize: 11, fontWeight: '600' }}>{label}</Text></View>
+  </Pressable>;
+}
+
 // In a dive: who is in it (a ring while they speak), answers, mute, leave, and end for everyone (caller).
 // In a dive: a small bar at the bottom (the screen stays usable — the Team tab, the to-dos, everything). Tapping
 // it shows who is in, who answered what, the mic error, and for the one who opened the room, 방 삭제.
 // inline: in the Team tab's hub, as the room itself, opened out (the bottom bar is hidden there); hidden: not at all.
 export function CallPanel({ inline = false, hidden = false }) {
-  const w = useWork(), d = useDesign(), c = w.call, [open, setOpen] = useState(inline);
+  const w = useWork(), d = useDesign(), c = w.call, [open, setOpen] = useState(inline), [big, setBig] = useState(null);
+  const videos = c?.videos || [], shown = videos.find((v) => v.key === big);
   if (!c || hidden) return null;
   const x = w.state?.dives.find((v) => v.id === c.dive), team = w.state?.teams.find((t) => t.id === x?.team);
   const nameOf = (id) => team?.members.find((m) => m.id === id)?.name || '팀원';
@@ -461,8 +473,12 @@ export function CallPanel({ inline = false, hidden = false }) {
           <View style={{ flex: 1 }}><Text numberOfLines={1} style={{ color: d.text, fontWeight: '700', fontSize: 13 }}>{x?.agenda || '다이브'}</Text><Text numberOfLines={1} style={{ color: d.muted, fontSize: 11 }}>{summary}{c.muted ? ' · 음소거' : ''}</Text></View>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={c.muted ? '음소거 해제' : '음소거'} hitSlop={6} onPress={() => w.mute()} style={{ padding: 6 }}><Text style={{ fontSize: 17 }}>{c.muted ? '🔇' : '🎤'}</Text></Pressable>
+        {Platform.OS !== 'web' && <Pressable accessibilityRole="button" accessibilityLabel={c.camera ? '영상 끄기' : '영상 켜기'} accessibilityState={{ selected: !!c.camera }} disabled={c.state !== 'connected'} hitSlop={6} onPress={() => w.camera()} style={{ padding: 6, borderRadius: 99, backgroundColor: c.camera ? '#30c48d33' : 'transparent', opacity: c.state === 'connected' ? 1 : 0.4 }}><Text style={{ fontSize: 17 }}>📷</Text></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel="나가기" hitSlop={6} onPress={() => w.leaveDive(false)} style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 99, backgroundColor: '#e5484d' }}><Text style={{ color: '#fff', fontWeight: '700', fontSize: 12 }}>나가기</Text></Pressable>
       </View>
+      {videos.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{videos.map((v) => <VideoTile key={v.key} v={v} onPress={() => setBig(v.key)} style={v.screen || videos.length === 1 ? { width: '100%', aspectRatio: 16 / 10 } : { flexGrow: 1, flexBasis: '45%', aspectRatio: 1 }} />)}</View>}
+      {c.mediaError ? <ErrorText>{c.mediaError}</ErrorText> : null}
+      {shown && <Modal visible transparent={false} animationType="fade" supportedOrientations={['portrait', 'landscape']} onRequestClose={() => setBig(null)}><VideoTile v={shown} large onPress={() => setBig(null)} style={{ flex: 1, backgroundColor: '#000' }} /></Modal>}
       {open && <>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{c.people.map((p) => <View key={p.id} style={{ alignItems: 'center', gap: 4 }}>
           <View style={{ borderRadius: 99, padding: 2, borderWidth: 2, borderColor: p.speaking ? '#30c48d' : 'transparent' }}><Avatar person={{ id: p.id, name: p.name }} size={34} /></View>

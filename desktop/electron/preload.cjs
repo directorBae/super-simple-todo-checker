@@ -46,5 +46,8 @@ contextBridge.exposeInMainWorld('api', {
   // 팀버전 (Work): the team state the main process looks at every 10 s, and asking for a fresh look now.
   onWorkState: (cb) => ipcRenderer.on('work-state', (_, s) => cb(s)),
   workRefresh: () => invoke('work:refresh'),
+  // 다이브 화면 공유: what can be shared (screens, windows — with a small picture), and the one picked.
+  screenSources: () => invoke('screen:sources'),
+  screenPick: (id) => invoke('screen:pick', id),
   onOpenView: (cb) => ipcRenderer.on('open-view', (_, view) => cb(view)),
 });

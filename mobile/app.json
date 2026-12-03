@@ -4,7 +4,7 @@
     "slug": "todo-checker",
     "scheme": "todochecker",
     "owner": "teamblco",
-    "version": "1.5.2",
+    "version": "1.6.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -20,6 +20,7 @@
         },
         "NSLocalNetworkUsageDescription": "같은 Wi-Fi에 있는 PC의 동기화 서버와 할 일을 주고받기 위해 사용합니다.",
         "NSMicrophoneUsageDescription": "팀원과 다이브(그룹 통화)할 때 마이크를 씁니다.",
+        "NSCameraUsageDescription": "다이브(그룹 통화)에서 영상을 켤 때 카메라를 씁니다.",
         "UIBackgroundModes": [
           "audio"
         ]
@@ -63,7 +64,7 @@
         "expo-image-picker",
         {
           "photosPermission": "배경 화면으로 쓸 사진을 고르기 위해 사진 보관함에 접근합니다.",
-          "cameraPermission": "다이브(그룹 통화) 기능에 필요한 권한이에요. 지금은 음성만 쓰고 카메라를 켜지 않아요."
+          "cameraPermission": "다이브(그룹 통화)에서 영상을 켤 때 카메라를 씁니다."
         }
       ],
       "./plugins/local-notifications-only.js",

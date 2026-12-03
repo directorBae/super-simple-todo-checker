@@ -17,7 +17,7 @@ const EVERY_MS = 8000;
 // The call: LiveKit's room with the phone's audio session (speaker/earpiece, other audio ducked) and the mic on.
 async function connect({ url, token }, onChange) {
   const { AudioSession } = require('@livekit/react-native');
-  const { Room, RoomEvent } = require('livekit-client');
+  const { Room, RoomEvent, Track } = require('livekit-client');
   // Answered through CallKit, the system activates the audio session itself (didActivate → onAudioSession below);
   // activating it here then fails — which is no reason to drop the call. Without CallKit this is what turns audio on.
   try { await AudioSession.startAudioSession(); } catch (e) { noteCall('오디오 세션을 직접 켜지 못함 (CallKit이 켠 것을 씀): ' + (e?.message || e)); }
@@ -25,8 +25,14 @@ async function connect({ url, token }, onChange) {
   const people = () => [room.localParticipant, ...room.remoteParticipants.values()].map((p) => ({
     id: p.identity, name: p.name || '팀원', me: p === room.localParticipant, speaking: p.isSpeaking, muted: !p.isMicrophoneEnabled,
   }));
-  const update = () => onChange({ people: people(), state: room.state });
-  for (const e of [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.ActiveSpeakersChanged, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed, RoomEvent.LocalTrackPublished, RoomEvent.ConnectionStateChanged]) room.on(e, update);
+  // What there is to see: every camera and shared screen that is on, the screens first. ref is what LiveKit's
+  // <VideoTrack> takes (screens/Team.js shows them).
+  const videos = () => [room.localParticipant, ...room.remoteParticipants.values()].flatMap((p) => [...p.videoTrackPublications.values()]
+    .filter((pub) => pub.track && !pub.isMuted)
+    .map((pub) => ({ key: pub.trackSid || p.identity + ':' + pub.source, id: p.identity, name: p.name || '팀원', me: p === room.localParticipant, screen: pub.source === Track.Source.ScreenShare, ref: { participant: p, publication: pub, source: pub.source } })))
+    .sort((a, b) => b.screen - a.screen);
+  const update = () => onChange({ people: people(), videos: videos(), state: room.state, camera: room.localParticipant.isCameraEnabled });
+  for (const e of [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.ActiveSpeakersChanged, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed, RoomEvent.TrackUnpublished, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished, RoomEvent.ConnectionStateChanged]) room.on(e, update);
   room.on(RoomEvent.Disconnected, (reason) => { noteCall('통화 끊김: ' + (reason ?? '?')); AudioSession.stopAudioSession().catch(() => {}); onChange({ people: [], state: 'disconnected', ended: true }); });
   // The first connection is tried again before giving up.
   try { for (let i = 0; ; i++) { try { await room.connect(url, token); break; } catch (e) { if (i >= 2) throw e; noteCall('통화 서버 다시 연결 ' + (i + 1)); await new Promise((r) => setTimeout(r, 600 * (i + 1))); } } }
@@ -35,6 +41,7 @@ async function connect({ url, token }, onChange) {
   update();
   return {
     mute: async (muted) => { await room.localParticipant.setMicrophoneEnabled(!muted); update(); },
+    camera: async (on) => { try { await room.localParticipant.setCameraEnabled(on); } finally { update(); } },
     leave: () => { room.disconnect(); AudioSession.stopAudioSession().catch(() => {}); },
   };
 }
@@ -173,6 +180,14 @@ export function WorkProvider({ onOpen, children }) {
     },
     mute: async () => { if (!live.current || !call) return; const muted = !call.muted; await live.current.mute(muted); setCall((c) => c && { ...c, muted }); },
     setMuted: async (muted) => { if (!live.current || !call) return; await live.current.mute(muted); setCall((c) => c && { ...c, muted }); },
+    // 영상 (off when the call starts). Teammates' cameras and shared screens are shown either way; sharing this
+    // phone's own screen is for the PC and the web.
+    camera: async () => {
+      if (!live.current || !call) return;
+      setCall((c) => c && { ...c, mediaError: '' });
+      try { await live.current.camera(!call.camera); }
+      catch (e) { noteCall('카메라를 켜지 못함: ' + (e?.message || e)); setCall((c) => c && { ...c, mediaError: '카메라를 쓸 수 없어요. 설정에서 카메라 권한을 켜 주세요.' }); }
+    },
   };
   actionsRef.current = actions;
   callRef.current = call;

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, protocol, net, session, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, dialog, protocol, net, session, shell, desktopCapturer } = require('electron');
 const { pathToFileURL } = require('node:url');
 const fs = require('node:fs/promises');
 const { wallpaperHtml } = require('./wallpaper.cjs');
@@ -392,6 +392,21 @@ app.whenReady().then(() => {
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube.com/*', 'https://www.youtube-nocookie.com/*'] }, (details, callback) => {
     if (!details.requestHeaders.Referer) details.requestHeaders.Referer = 'https://checker.app/';
     callback({ requestHeaders: details.requestHeaders });
+  });
+  // 다이브 화면 공유: the window asks for the screens and windows (screen:sources), shows its own picker and names the
+  // one picked (screen:pick); getDisplayMedia then gets exactly that one, once. Nothing picked: refused. No system
+  // sound with it (on Windows that would send the teammates' own voices back to them).
+  let pickedScreen = null;
+  ipcMain.handle('screen:sources', async () => (await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } }))
+    .filter((s) => s.id.startsWith('screen:') || !s.thumbnail.isEmpty())
+    .map((s) => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen:'), thumb: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL() })));
+  ipcMain.handle('screen:pick', (_, id) => { pickedScreen = typeof id === 'string' ? id : null; return true; });
+  session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    const id = pickedScreen; pickedScreen = null;
+    try {
+      const source = id && (await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })).find((s) => s.id === id);
+      if (source) callback({ video: source }); else callback({});
+    } catch { try { callback({}); } catch { /* refused */ } }
   });
   protocol.handle('checker-media', (request) => new URL(request.url).pathname === '/custom.jpg' ? net.fetch(pathToFileURL(customWallpaper()).toString()) : new Response('', { status: 404 }));
   store = new Store();

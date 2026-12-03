@@ -1,7 +1,7 @@
 {
   "name": "todo-checklist",
   "productName": "Work",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "description": "팀/프로젝트 기반 메모형 할 일 체커",
   "author": "baejungwon",
   "private": true,
@@ -84,7 +84,8 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "팀원과 다이브(그룹 통화)할 때 마이크를 씁니다."
+        "NSMicrophoneUsageDescription": "팀원과 다이브(그룹 통화)할 때 마이크를 씁니다.",
+        "NSCameraUsageDescription": "다이브에서 영상을 켤 때 카메라를 씁니다."
       },
       "notarize": true,
       "artifactName": "todo-checker-${version}-${arch}.${ext}"

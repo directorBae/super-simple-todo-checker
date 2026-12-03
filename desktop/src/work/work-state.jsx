@@ -30,13 +30,18 @@ async function connect({ url, token }, onChange) {
   const people = () => [room.localParticipant, ...room.remoteParticipants.values()].map((p) => ({
     id: p.identity, name: p.name || '팀원', me: p === room.localParticipant, speaking: p.isSpeaking, muted: !p.isMicrophoneEnabled,
   }));
-  const update = () => onChange({ people: people(), state: room.state });
+  // What there is to see: every camera and shared screen that is on, the screens first (the call panel shows them).
+  const videos = () => [room.localParticipant, ...room.remoteParticipants.values()].flatMap((p) => [...p.videoTrackPublications.values()]
+    .filter((pub) => pub.track && !pub.isMuted)
+    .map((pub) => ({ key: pub.trackSid || p.identity + ':' + pub.source, id: p.identity, name: p.name || '팀원', me: p === room.localParticipant, screen: pub.source === Track.Source.ScreenShare, track: pub.track })))
+    .sort((a, b) => b.screen - a.screen);
+  const update = () => onChange({ people: people(), videos: videos(), state: room.state, camera: room.localParticipant.isCameraEnabled, sharing: room.localParticipant.isScreenShareEnabled });
   room.on(RoomEvent.TrackSubscribed, (track) => {
-    if (track.kind !== Track.Kind.Audio) return;
+    if (track.kind !== Track.Kind.Audio) { update(); return; } // video is shown by the call panel (VideoTile)
     const el = track.attach(); el.className = 'dive-audio'; document.body.appendChild(el); update();
   });
-  room.on(RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()); update(); });
-  for (const e of [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.ActiveSpeakersChanged, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.LocalTrackPublished, RoomEvent.ConnectionStateChanged]) room.on(e, update);
+  room.on(RoomEvent.TrackUnsubscribed, (track) => { const els = track.detach(); if (track.kind === Track.Kind.Audio) els.forEach((el) => el.remove()); update(); });
+  for (const e of [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.ActiveSpeakersChanged, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished, RoomEvent.TrackUnpublished, RoomEvent.ConnectionStateChanged]) room.on(e, update);
   room.on(RoomEvent.Disconnected, () => onChange({ people: [], state: 'disconnected', ended: true }));
   // The first connection is tried again before giving up (a call answered on a shaky network).
   for (let i = 0; ; i++) { try { await room.connect(url, token); break; } catch (e) { if (i >= 2) throw e; await new Promise((r) => setTimeout(r, 600 * (i + 1))); } }
@@ -52,6 +57,9 @@ async function connect({ url, token }, onChange) {
   };
   return {
     mute: async (muted) => { await room.localParticipant.setMicrophoneEnabled(!muted); update(); },
+    camera: async (on) => { try { await room.localParticipant.setCameraEnabled(on); } finally { update(); } },
+    // Sharing a screen: the browser's own picker on the web; in the app the one picked beforehand (screenPick).
+    screen: async (on) => { try { await room.localParticipant.setScreenShareEnabled(on, { audio: false }); } finally { update(); } },
     leave: () => room.disconnect(),
     audioTracks,
   };
@@ -210,6 +218,26 @@ export function WorkProvider({ children, onOpen, pet }) {
       if (dive) await act('/dive/leave', { dive, end }).catch(() => {});
     },
     mute: async () => { if (!live.current || !call) return; const muted = !call.muted; await live.current.mute(muted); setCall((c) => c && { ...c, muted }); },
+    // 영상 · 화면 공유 (both off when the call starts). A refusal or a closed picker is told in the panel (mediaError).
+    camera: async () => {
+      if (!live.current || !call) return;
+      setCall((c) => c && { ...c, mediaError: '' });
+      try { await live.current.camera(!call.camera); }
+      catch { setCall((c) => c && { ...c, mediaError: '카메라를 쓸 수 없어요. 권한과 연결을 확인해 주세요.' }); }
+    },
+    // source: in the desktop app, the id of the screen or window picked in the call panel's own picker.
+    shareScreen: async (source) => {
+      if (!live.current || !call) return;
+      setCall((c) => c && { ...c, mediaError: '' });
+      try {
+        if (!call.sharing && window.api.screenPick) await window.api.screenPick(source || null);
+        await live.current.screen(!call.sharing);
+      } catch (e) {
+        // Closing the browser's picker is not an error worth telling.
+        if (!/NotAllowed|Permission denied|cancel/i.test((e?.name || '') + ' ' + (e?.message || '')) || window.api.screenPick) setCall((c) => c && { ...c, mediaError: '화면을 공유하지 못했어요. 화면 기록 권한을 확인해 주세요.' });
+      }
+    },
+    screenSources: () => (window.api.screenSources ? window.api.screenSources() : Promise.resolve(null)),
   };
   // Left by the server (or the network): tidy up once.
   useEffect(() => { if (call?.ended) actions.leaveDive(); }, [call?.ended]);

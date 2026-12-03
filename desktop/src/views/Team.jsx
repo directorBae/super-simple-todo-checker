@@ -470,21 +470,58 @@ export function IncomingDive({ focus, onSeen, answer, onAnswered }) {
   </section>;
 }
 
+// Screen sharing needs getDisplayMedia (not on phone browsers).
+const canShareScreen = () => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getDisplayMedia;
+
+// One camera or shared screen in a call. Clicking it opens it large over the window (Esc or a click closes).
+function VideoTile({ v, large = false, onClick }) {
+  const el = useRef(null);
+  useEffect(() => { const node = el.current; if (!node) return undefined; v.track.attach(node); return () => { v.track.detach(node); }; }, [v.track]);
+  const label = (v.me ? '나' : v.name) + (v.screen ? '의 화면' : '');
+  return <button type="button" className={'dive-video' + (v.screen ? ' screen' : '') + (v.me && !v.screen ? ' mirror' : '') + (large ? ' large' : '')} onClick={onClick} aria-label={label + (large ? ' 닫기' : ' 크게 보기')}>
+    <video ref={el} autoPlay playsInline muted />
+    <span>{label}</span>
+  </button>;
+}
+
+// The desktop app's own picker for a screen share: the screens and the open windows, each with a small picture.
+function ScreenPicker({ onPick, onClose }) {
+  const w = useWork(), [sources, setSources] = useState(null), [error, setError] = useState('');
+  useEffect(() => { w.screenSources().then((s) => setSources(s || []), (e) => setError(e.message || '화면 목록을 불러오지 못했어요.')); }, []);
+  useEffect(() => { const key = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, []);
+  return createPortal(<div className="dive-stage" role="dialog" aria-label="공유할 화면 고르기" onClick={onClose}>
+    <div className="screen-picker" onClick={(e) => e.stopPropagation()}>
+      <h3>공유할 화면을 골라 주세요</h3>
+      {error ? <p className="work-error" role="alert">{error}</p> : !sources ? <p className="desc">불러오는 중…</p> : !sources.length ? <p className="desc">공유할 수 있는 화면이 없어요. 화면 기록 권한을 확인해 주세요.</p>
+        : <ul>{sources.map((s) => <li key={s.id}><button type="button" onClick={() => onPick(s.id)}>{s.thumb ? <img src={s.thumb} alt="" /> : <i aria-hidden="true" />}<span>{s.screen ? '🖥 ' : ''}{s.name}</span></button></li>)}</ul>}
+      <div className="dive-call-actions"><button className="ghost" onClick={onClose}>취소</button></div>
+    </div>
+  </div>, document.body);
+}
+
 // In a dive: who is in it (a ring while they speak), who answered what, mute, leave, and end for everyone (caller).
 // inline: in the Team tab's hub, as the room itself (the floating one is hidden there); hidden: not at all.
 export function CallPanel({ inline = false, hidden = false }) {
-  const w = useWork(), c = w.call;
+  const w = useWork(), c = w.call, [big, setBig] = useState(null), [picking, setPicking] = useState(false);
+  const videos = c?.videos || [], shown = videos.find((v) => v.key === big);
+  useEffect(() => { if (!shown) return undefined; const key = (e) => { if (e.key === 'Escape') setBig(null); }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [!!shown]);
   if (!c || hidden) return null;
   const d = w.state?.dives.find((x) => x.id === c.dive), team = w.state?.teams.find((t) => t.id === d?.team);
   const nameOf = (id) => team?.members.find((m) => m.id === id)?.name || '팀원';
   const away = (d?.replies || []).filter((r) => r.answer === 'kakao' || r.answer === 'busy');
   return <section className={'dive-call' + (inline ? ' inline' : '')} aria-label="다이브 통화">
     <div className="dive-call-head"><DiveIcon size={24} /><b>{d?.agenda || '다이브'}</b><small>{c.state === 'connected' ? `${c.people.length}명` : '연결 중…'}</small></div>
+    {videos.length > 0 && <div className={'dive-videos' + (videos.length === 1 ? ' one' : '')}>{videos.map((v) => <VideoTile key={v.key} v={v} onClick={() => setBig(v.key)} />)}</div>}
+    {shown && createPortal(<div className="dive-stage" onClick={() => setBig(null)}><VideoTile v={shown} large onClick={() => setBig(null)} /></div>, document.body)}
+    {picking && <ScreenPicker onClose={() => setPicking(false)} onPick={(id) => { setPicking(false); w.shareScreen(id); }} />}
     <ul className="dive-people">{c.people.map((p) => <li key={p.id} className={(p.speaking ? 'speaking' : '') + (p.muted ? ' muted' : '')}><Avatar person={{ id: p.id, name: p.name, online: true }} size={36} /><span>{p.me ? '나' : p.name}</span>{p.muted && <i aria-label="음소거">🔇</i>}</li>)}</ul>
     {away.length > 0 && <ul className="work-replies">{away.map((r) => <li key={r.id} className={'answer-' + r.answer}>{nameOf(r.id)} <span>{ANSWER[r.answer]}</span></li>)}</ul>}
     {c.micError && <p className="work-error">{c.micError}</p>}
+    {c.mediaError && <p className="work-error" role="alert">{c.mediaError}</p>}
     <div className="dive-call-actions">
       <button className={'ghost' + (c.muted ? ' on' : '')} aria-pressed={c.muted} onClick={() => w.mute()}>{c.muted ? '🔇 음소거 중' : '🎤 마이크 켜짐'}</button>
+      <button className={'ghost' + (c.camera ? ' live' : '')} aria-pressed={!!c.camera} disabled={c.state !== 'connected'} onClick={() => w.camera()}>{c.camera ? '📷 영상 켜짐' : '📷 영상'}</button>
+      {canShareScreen() && <button className={'ghost' + (c.sharing ? ' live' : '')} aria-pressed={!!c.sharing} disabled={c.state !== 'connected'} onClick={() => (c.sharing || !window.api.screenSources ? w.shareScreen() : setPicking(true))}>{c.sharing ? '🖥 공유 끝내기' : '🖥 화면 공유'}</button>}
       {recordingSupported() && (w.recording ? <button className="ghost on rec" onClick={() => w.recordStop({ byHand: true }).catch(() => {})} title={team?.memoStore ? `끝나면 ${storeLabel(team.memoStore)}에 회의록으로 정리돼요` : '녹음을 끝내면 받아쓴 글이 메모로 정리돼요'}>■ 녹음 끝 · {sinceLabel(w.recording.since)}</button>
         : d?.recording && d.recording !== w.state?.me.id ? <span className="desc rec-other" title="방은 한 사람만 녹음해요 (회의록이 겹치지 않게)">⏺ {nameOf(d.recording)}님이 녹음 중</span>
         : <button className="ghost rec" onClick={() => w.recordStart(team?.id, d?.id, d?.agenda).catch((e) => alert(e.message))} title={team?.memoStore ? '팀원이 들어오면 저절로 녹음돼요. 지금 바로 시작하려면 누르세요' : '통화를 녹음해 메모로 남겨요 (받아쓰기 + 요약)'}>⏺ 녹음</button>)}

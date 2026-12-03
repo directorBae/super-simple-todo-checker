@@ -121,7 +121,27 @@ input.work-my-name { width: 140px; }
 .dive-people li.muted span { color: var(--muted); }
 .dive-people li i { position: absolute; top: -4px; right: -4px; font-size: 10px; font-style: normal; }
 .dive-call-actions .on { border-color: #e5484d; }
+.dive-call-actions .live { border-color: #30c48d; color: #30c48d; }
 .dive-audio { display: none; }
+/* 영상 · 화면 공유: tiles in the call panel (screens first, wider); a click opens one large over the window. */
+.dive-videos { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0 0; }
+.dive-videos.one { grid-template-columns: 1fr; }
+.dive-video { position: relative; display: block; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: #0b1020; aspect-ratio: 16 / 10; cursor: zoom-in; }
+.dive-videos .dive-video.screen { grid-column: 1 / -1; }
+.dive-video video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dive-video.screen video { object-fit: contain; }
+.dive-video.mirror video { transform: scaleX(-1); }
+.dive-video span { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 3px 8px; border-radius: 999px; background: rgba(8, 14, 40, 0.6); color: #fff; font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dive-stage { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 28px; background: rgba(6, 10, 28, 0.82); }
+.dive-video.large { width: 100%; height: 100%; aspect-ratio: auto; background: none; cursor: zoom-out; }
+.dive-video.large video { object-fit: contain; }
+.screen-picker { width: min(760px, 100%); max-height: 100%; overflow: auto; padding: 18px; border-radius: 24px; background: var(--glass-tint-strong); backdrop-filter: var(--glass-panel); -webkit-backdrop-filter: var(--glass-panel); color: var(--text); box-shadow: 0 24px 60px rgba(8, 14, 40, 0.4); }
+.screen-picker h3 { margin: 0 0 12px; font-size: 15px; }
+.screen-picker ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin: 0 0 14px; padding: 0; }
+.screen-picker li button { display: grid; gap: 6px; width: 100%; padding: 6px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 14px; background: rgba(255, 255, 255, 0.05); color: inherit; cursor: pointer; text-align: left; }
+.screen-picker li button:hover, .screen-picker li button:focus-visible { border-color: var(--accent); }
+.screen-picker img, .screen-picker li i { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: contain; border-radius: 9px; background: #0b1020; }
+.screen-picker li span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .dive-icon .dive-ring, .dive-icon .dive-arrow, .dive-incoming { animation: none; } }
 
 /* The optional 체커 team tag, at the top of the dive card. */
