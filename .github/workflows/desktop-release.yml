@@ -1,12 +1,13 @@
 # macOS 설치본 — 릴리스(v* 태그)가 만들어지면 GitHub의 맥에서 빌드해 그 릴리스에 붙인다(릴리스가 없으면 만든다). 맥이 따로 없어도 된다.
-# Windows 설치본은 지금처럼 PC에서 만들어 `gh release create`로 올리고, 이 작업이 맥 파일(dmg·zip·latest-mac.yml)을 더한다.
+# Windows 설치본(설치 파일·latest.yml)도 GitHub의 윈도우에서 빌드해 같은 릴리스에 붙인다. 화면 점검(scripts/preflight.cjs)은
+# 여기서 돌지 않으니 PC에서 따로 한다. PC에서 `npm run release`로 올려도 된다(같은 이름의 파일은 덮어쓴다).
 # 앱의 electron-updater가 latest-mac.yml을 보고 자동 업데이트한다 (맥 자동 업데이트는 서명된 앱에서만 동작).
 #
 # 서명·공증은 아래 Secrets가 있을 때만 한다 (없으면 미서명 빌드 — 처음 열 때 "확인되지 않은 개발자" 경고).
 #   CSC_LINK, CSC_KEY_PASSWORD               — Developer ID Application 인증서(.p12, base64)와 비밀번호
 #   APPLE_API_KEY_P8, APPLE_API_KEY_ID, APPLE_API_ISSUER — 공증용 App Store Connect API 키(.p8 내용), 키 ID, Issuer ID
 # 손으로 돌리면(workflow_dispatch) 릴리스에는 손대지 않고 빌드 결과만 Artifacts로 남긴다.
-name: desktop-release-mac
+name: desktop-release
 
 on:
   push:
@@ -14,7 +15,22 @@ on:
   workflow_dispatch:
 
 jobs:
+  # 태그만 밀어도 되게: 릴리스가 아직 없으면 먼저 만든다 (설명은 태그가 가리키는 커밋의 제목). 맥·윈도우 작업이 여기에 파일을 붙인다.
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 릴리스 만들기 (없을 때만)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "$(git log -1 --format=%s)"
+
   mac:
+    needs: release
     runs-on: macos-latest
     permissions:
       contents: write        # 릴리스에 파일을 붙이려면 필요
@@ -101,10 +117,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # 태그만 밀어도 되게: 릴리스가 아직 없으면 여기서 만든다 (설명은 태그가 가리키는 커밋의 제목).
-        run: |
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "$(git log -1 --format=%s)"
-          gh release upload "$GITHUB_REF_NAME" desktop/release/*.dmg desktop/release/*.zip desktop/release/*.blockmap desktop/release/latest-mac.yml --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$GITHUB_REF_NAME" desktop/release/*.dmg desktop/release/*.zip desktop/release/*.blockmap desktop/release/latest-mac.yml --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: 빌드 결과 보관 (손으로 돌린 경우)
         if: github.event_name == 'workflow_dispatch'
@@ -116,3 +129,53 @@ jobs:
             desktop/release/*.zip
             desktop/release/*.blockmap
             desktop/release/latest-mac.yml
+
+  win:
+    needs: release
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 의존성 설치
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: 의존성 설치 (웹 서버 라이브러리)
+        working-directory: server
+        run: npm install --no-audit --no-fund
+
+      - name: 렌더러 빌드
+        working-directory: desktop
+        run: node scripts/write-supabase-config.cjs && npx vite build
+
+      - name: 단위 테스트
+        working-directory: desktop
+        run: node --test
+
+      # 미서명 설치본 (PC에서 만들던 것과 같다). --publish never: 올리는 것은 아래 단계가 한다.
+      - name: 빌드 (Windows 설치본)
+        working-directory: desktop
+        run: npx electron-builder --win --publish never
+
+      - name: 릴리스에 붙이기
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" desktop/release/*.exe desktop/release/*.exe.blockmap desktop/release/latest.yml --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: 빌드 결과 보관 (손으로 돌린 경우)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: checker-win
+          path: |
+            desktop/release/*.exe
+            desktop/release/latest.yml
+          retention-days: 7

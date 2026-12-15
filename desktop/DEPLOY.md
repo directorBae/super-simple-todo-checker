@@ -42,6 +42,8 @@ npm run release       # 빌드 + GitHub Releases 업로드 (GH_TOKEN 환경변�
 
 ### macOS — 맥 없이 GitHub에서 빌드
 
+> `v*` 태그만 밀어도 된다: 워크플로가 릴리스를 만들고, 맥 파일과 함께 윈도우 설치본도(`todo-checker-Setup-x.y.z.exe`, `latest.yml`) 빌드해 붙인다.
+
 `gh release create vX.Y.Z …`로 릴리스를 만들면 `.github/workflows/desktop-release.yml`이 GitHub의 맥에서
 Apple 칩·인텔용 dmg/zip과 `latest-mac.yml`을 만들어 **같은 릴리스에 붙인다** (10~15분). 공개 저장소라 비용 없음.
 Supabase 설정은 `desktop/.env`가 없으면 `desktop/supabase.public.json`(주소 + publishable 키, 공개 값)을 쓴다.
