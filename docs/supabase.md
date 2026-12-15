@@ -1,5 +1,7 @@
 # Supabase 연결
 
+> 운영 서버는 이제 Supabase 클라우드가 아니라 자체 서버에서 돈다: [selfhost.md](selfhost.md). 아래는 Supabase 프로젝트에 직접 붙일 때의 안내로 남겨 둔다.
+
 PC 앱, 휴대폰 앱, 도구 연결 서버가 모두 같은 Supabase DB와 직접 동기화합니다. 휴대폰이 PC와 같은 Wi-Fi에 있지 않아도 됩니다. 화면에는 Supabase 관련 설정이 없고, 아래 파일에 키를 넣으면 자동으로 켜집니다.
 
 ## 1. 프로젝트 만들기

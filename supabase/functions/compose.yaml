@@ -1,0 +1,19 @@
+# Self-hosted `integrations` function. Put the secrets in .env next to this file (see .env.example), then:
+#   docker compose up -d --build
+# It listens on the host's loopback only; Nginx (HTTPS) proxies the public domain to it.
+services:
+  integrations:
+    build: .
+    image: checker-integrations:latest
+    container_name: checker-integrations
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8000"
+    ports:
+      - "127.0.0.1:4100:8000"
+    networks: [default, checker-db]
+# DB 스택(/data/services/checker-db)의 네트워크. SUPABASE_URL=http://checker-db-gateway:8000 으로 접속한다.
+networks:
+  checker-db:
+    external: true

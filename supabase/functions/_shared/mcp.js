@@ -11,7 +11,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const sha256 = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 export const newKey = () => { const b = crypto.getRandomValues(new Uint8Array(24)); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
-export const linkUrl = (env, key) => env.SUPABASE_URL.replace(/\/+$/, '') + '/functions/v1/integrations/mcp/' + key;
+export const linkUrl = (env, key) => (env.base || env.SUPABASE_URL.replace(/\/+$/, '') + '/functions/v1/integrations') + '/mcp/' + key;
 
 // ---- the app's side: make, list and cut off the person's links ----
 export async function createLink(env, userId, label) {

@@ -1,5 +1,5 @@
 {
-  "_comment": "Public Supabase settings (the project URL and its publishable key, the same ones every client ships with). Secret keys never go here.",
-  "url": "https://tbvzihouducxiaelfxxs.supabase.co",
-  "anonKey": "sb_publishable_NwxJx90kVoLp4Xrkc1MvBg_oTIrr0p0"
+  "_comment": "Public server settings (this server's URL and its public key, the same ones every client ships with). Secret keys never go here.",
+  "url": "https://api.checker.baejeongwon.com",
+  "anonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6ImNoZWNrZXItc2VsZmhvc3QiLCJpYXQiOjE3OTczMTM0MTAsImV4cCI6MjExMjY3MzQxMH0.K2VgVZ3g1LZAqA-nvaTxYO26LQgrM27rvm0od0QDtmU"
 }

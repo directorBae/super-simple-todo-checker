@@ -257,7 +257,8 @@ const callback = (route) => route.startsWith('/oauth/callback/');
 
 // The environment the handler needs, from Deno.env (Supabase) — or anything with the same names (tests).
 export function environment(get, extra = {}) {
-  const base = (get('SUPABASE_URL') || '').replace(/\/+$/, '') + '/functions/v1/integrations';
+  // FUNCTIONS_URL: where this function is reachable when it runs outside Supabase (self-hosted Docker).
+  const base = (get('FUNCTIONS_URL') || (get('SUPABASE_URL') || '').replace(/\/+$/, '') + '/functions/v1/integrations').replace(/\/+$/, '');
   return {
     SUPABASE_URL: get('SUPABASE_URL'), SERVICE_KEY: get('SB_SECRET_KEY') || get('SUPABASE_SERVICE_ROLE_KEY'), ANON_KEY: get('SUPABASE_ANON_KEY'),
     NOTION_CLIENT_ID: get('NOTION_CLIENT_ID'), NOTION_CLIENT_SECRET: get('NOTION_CLIENT_SECRET'),

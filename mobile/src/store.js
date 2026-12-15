@@ -6,6 +6,7 @@ import { migrateTeams } from './migrate-teams.js';
 import supabaseEngine from '../../shared/supabase-sync.cjs';
 import supabaseAuth from '../../shared/supabase-auth.cjs';
 import toolsEngine from '../../shared/tools-client.cjs';
+import PUBLIC from '../supabase.public.json';
 import { rescheduleReminders, stopPush } from './notifications.js';
 import { REMINDER_DEFAULTS, postponePatches } from '../../shared/reminders.js';
 import repeatEngine from '../../shared/repeat.cjs';
@@ -15,8 +16,10 @@ import { fillRepeats, applyRepeat } from './edit-helpers.js';
 const localDate = (ms = Date.now()) => { const t = new Date(ms); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
 function ensureDates(d) { for (const t of d.todos || []) if (t.status !== 'bucket' && !t.date) { t.date = localDate(t.createdAt); t.updatedAt = Math.max(Date.now(), (t.updatedAt || 0) + 1); } return d; }
 
-// Supabase는 화면에 두지 않는다: mobile/.env 의 EXPO_PUBLIC_SUPABASE_URL / EXPO_PUBLIC_SUPABASE_ANON_KEY (빌드 때 포함)
-const SUPABASE = { url: process.env.EXPO_PUBLIC_SUPABASE_URL, key: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY };
+// 서버 주소와 공개 키는 화면에 두지 않는다: 저장소의 mobile/supabase.public.json (빌드 때 포함). 이 파일이 우선이라
+// 빌드 환경(EAS 환경 변수, mobile/.env)에 옛 값이 남아 있어도 새 빌드는 항상 이 서버를 쓴다. 파일에 값이 없을 때만
+// EXPO_PUBLIC_SUPABASE_URL / EXPO_PUBLIC_SUPABASE_ANON_KEY 를 쓴다.
+const SUPABASE = { url: PUBLIC.url || process.env.EXPO_PUBLIC_SUPABASE_URL, key: PUBLIC.anonKey || process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY };
 // With Supabase, every person signs in (email + password) and sees only their own rows. The session lives on this phone.
 const LOGIN = supabaseEngine.configured(SUPABASE);
 const SESSION_KEY = 'todo-checker/session';
